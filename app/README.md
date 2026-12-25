@@ -92,11 +92,14 @@ WEATHER_DEBUG=1 python app.py      # 開發時開 debug（預設關閉）
 
 ## 行動端與 variant
 
-- `variant=auto`（預設）：同時產生 `desktop`（1000×600）與 `mobile`（約 741×646，高密度小圖）兩張 PNG，
-  由 `<picture>` + `media="(max-width: 767px)"` 依螢幕寬度挑選。
+- `variant=auto`（預設）：同時產生 `desktop`（1000×600）與 `mobile`（600×624，高密度小圖）兩張 PNG，
+  由 `<picture>` + `media="(max-width: 767px)"` 依螢幕寬度挑選。手機圖字級換算後約 12.7 CSS px
+  （圖例與資料標註同為 10pt），圖例置於圖外下方、依實際量測高度讓位，不裁切也不遮資料。
 - `variant=desktop|mobile`：明確指定單一 variant（可貼連結重現同一張圖、方便截圖比對）。
 - 不採用 UA 判斷，避免 URL 無法重現畫面。
 - 圖片 `alt` 文字包含縣市、天數與資料時間，關閉圖片載入時仍可讀。
+- 行動端送出表單後以 `/#result` 錨點停在結果區；`scroll-margin-top` 取控制列**實際量測高度**
+  （`--controls-height`，由 12 行內嵌 JS 同步），無 JS 時退回保守值 306px，320–414px 皆不遮擋。
 
 ## 測試
 

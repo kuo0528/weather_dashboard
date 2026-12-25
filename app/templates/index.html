@@ -410,9 +410,10 @@
                 padding: 8px 8px 24px;
             }
 
-            /* sticky 控制列的高度（實測 375px 約 270px），錨點跳轉時預留空間避免遮住狀態列 */
+            /* 錨點跳轉需避開 sticky 控制列：優先用 JS 量到的實際高度（--controls-height），
+               無 JS 時退回保守值 306px（實測 320px 寬時控制列最高 291.5px） */
             #result {
-                scroll-margin-top: 268px;
+                scroll-margin-top: calc(var(--controls-height, 306px) + 8px);
             }
 
             .header h1 {
@@ -425,6 +426,8 @@
                 z-index: 20;
                 padding: 10px;
                 gap: 8px;
+                max-height: 62vh;
+                overflow-y: auto;
                 border-radius: 0 0 12px 12px;
                 box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
             }
@@ -615,6 +618,21 @@
             資料來源：Open-Meteo API（時區 {{ status.timezone }}）| 頁面產生時間：{{ server_time }}
         </div>
     </main>
+    <script>
+        // 漸進增強：把控制列的實際高度寫進 --controls-height，錨點跳轉才不會被 sticky 列遮住。
+        // 沒有 JS 時 CSS 的 306px 後備值仍足夠（實測最寬需求 291.5px）。
+        (function () {
+            var bar = document.querySelector('.controls');
+            if (!bar) return;
+            var sync = function () {
+                document.documentElement.style.setProperty(
+                    '--controls-height', bar.offsetHeight + 'px');
+            };
+            sync();
+            window.addEventListener('resize', sync);
+            window.addEventListener('orientationchange', sync);
+        })();
+    </script>
 </body>
 
 </html>

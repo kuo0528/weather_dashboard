@@ -177,7 +177,7 @@ with sync_playwright() as p:
     scale = metrics["naturalWidth"] / metrics["clientWidth"]  # 每個 CSS px 幾個實體 px
     pt_to_css = (160 / 72) / scale  # dpi 160、每 pt 的 CSS px
     sizes = {name: round(pt * pt_to_css, 2) for name, pt in
-             (("title", 14), ("axis", 12), ("tick", 11), ("annotation", 10), ("legend", 9))}
+             (("title", 14), ("axis", 12), ("tick", 11), ("annotation", 10), ("legend", 10))}
     page.screenshot(path=f"{EVIDENCE}/ui_375_mobile_font.png", full_page=True)
     check("V14 手機 variant 字級換算（CSS px）", "資料標註 ≥ 12.7 CSS px（圖例另計）",
           {k: metrics[k] for k in ("clientWidth", "naturalWidth", "naturalHeight")} | {"css_px": sizes},

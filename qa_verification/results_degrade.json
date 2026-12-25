@@ -6,8 +6,8 @@
       "code": 200,
       "state": "fresh",
       "badge": "最新抓取",
-      "img": "/static/forecast_Taitung_3d_both_desktop.png?v=1798210395335",
-      "elapsed": 1.93
+      "img": "/static/forecast_Taitung_3d_both_desktop.png?v=1798211128128",
+      "elapsed": 1.47
     },
     "verdict": "PASS"
   },
@@ -16,10 +16,10 @@
     "expectation": "state=fresh、重新打 API、圖檔 stamp 更新",
     "observed": {
       "state": "fresh",
-      "stamp_before": "/static/forecast_Taitung_3d_both_desktop.png?v=1798210395335",
-      "stamp_after": "/static/forecast_Taitung_3d_both_desktop.png?v=1798210401769",
+      "stamp_before": "/static/forecast_Taitung_3d_both_desktop.png?v=1798211128128",
+      "stamp_after": "/static/forecast_Taitung_3d_both_desktop.png?v=1798211132683",
       "fetches": 4,
-      "elapsed": 3.42
+      "elapsed": 1.56
     },
     "verdict": "PASS"
   },
@@ -30,8 +30,8 @@
       "code": 200,
       "state": "stale",
       "badge": "非最新資料",
-      "detail": "暫時無法更新（無法連線至氣象服務（Open-Meteo），請確認網路狀態）。以下為 2026-12-25 22:53 取得的舊資料，非最新。",
-      "img": "/static/forecast_Taitung_3d_both_desktop.png?v=1798210401769",
+      "detail": "暫時無法更新（無法連線至氣象服務（Open-Meteo），請確認網路狀態）。以下為 2026-12-25 23:05 取得的舊資料，非最新。",
+      "img": "/static/forecast_Taitung_3d_both_desktop.png?v=1798211132683",
       "elapsed": 1.52
     },
     "verdict": "PASS"
@@ -70,8 +70,8 @@
     "expectation": "state=fresh、有圖、資料時間存在",
     "observed": {
       "state": "fresh",
-      "img": "/static/forecast_Yilan_2d_both_desktop.png?v=1798210410459",
-      "fetched": "2026-12-25 22:53"
+      "img": "/static/forecast_Yilan_2d_both_desktop.png?v=1798211140141",
+      "fetched": "2026-12-25 23:05"
     },
     "verdict": "PASS"
   }

@@ -1,0 +1,330 @@
+[
+  {
+    "item": "R1 320px JS=開：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 112,
+      "hash": "#result",
+      "controlsHeight": 291.5,
+      "controlsBottom": 291.5,
+      "statusTop": 299.1,
+      "badgeTop": 313.1,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 320,
+      "innerWidth": 320,
+      "cssVar": "291px"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R1 360px JS=開：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 90,
+      "hash": "#result",
+      "controlsHeight": 270.4,
+      "controlsBottom": 270.4,
+      "statusTop": 277.7,
+      "badgeTop": 291.7,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 360,
+      "innerWidth": 360,
+      "cssVar": "270px"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R1 375px JS=開：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 90,
+      "hash": "#result",
+      "controlsHeight": 270.4,
+      "controlsBottom": 270.4,
+      "statusTop": 277.7,
+      "badgeTop": 291.7,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 375,
+      "innerWidth": 375,
+      "cssVar": "270px"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R1 390px JS=開：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 90,
+      "hash": "#result",
+      "controlsHeight": 270.4,
+      "controlsBottom": 270.4,
+      "statusTop": 277.7,
+      "badgeTop": 291.7,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 390,
+      "innerWidth": 390,
+      "cssVar": "270px"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R1 414px JS=開：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 90,
+      "hash": "#result",
+      "controlsHeight": 270.4,
+      "controlsBottom": 270.4,
+      "statusTop": 277.7,
+      "badgeTop": 291.7,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 414,
+      "innerWidth": 414,
+      "cssVar": "270px"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R1 320px JS=關：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 97,
+      "hash": "#result",
+      "controlsHeight": 291.5,
+      "controlsBottom": 298.1,
+      "statusTop": 314.1,
+      "badgeTop": 328.1,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 320,
+      "innerWidth": 320,
+      "cssVar": ""
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R1 360px JS=關：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 54,
+      "hash": "#result",
+      "controlsHeight": 270.4,
+      "controlsBottom": 297.7,
+      "statusTop": 313.7,
+      "badgeTop": 327.7,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 360,
+      "innerWidth": 360,
+      "cssVar": ""
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R1 375px JS=關：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 54,
+      "hash": "#result",
+      "controlsHeight": 270.4,
+      "controlsBottom": 297.7,
+      "statusTop": 313.7,
+      "badgeTop": 327.7,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 375,
+      "innerWidth": 375,
+      "cssVar": ""
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R1 390px JS=關：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 54,
+      "hash": "#result",
+      "controlsHeight": 270.4,
+      "controlsBottom": 297.7,
+      "statusTop": 313.7,
+      "badgeTop": 327.7,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 390,
+      "innerWidth": 390,
+      "cssVar": ""
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R1 414px JS=關：錨點與徽章不被 sticky 遮擋",
+    "expectation": "hash=#result、scrollY>0、徽章 top ≥ 控制列底部、卡片重疊 ≤ 2px",
+    "observed": {
+      "scrollY": 54,
+      "hash": "#result",
+      "controlsHeight": 270.4,
+      "controlsBottom": 297.7,
+      "statusTop": 313.7,
+      "badgeTop": 327.7,
+      "sectionOverlap": 0,
+      "badgeCovered": 0,
+      "docScrollWidth": 414,
+      "innerWidth": 414,
+      "cssVar": ""
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 單市 2 條：圖例 2 條不裁切",
+    "expectation": "圖例完整在畫布內",
+    "observed": {
+      "labels": [
+        "最高溫",
+        "最低溫"
+      ],
+      "legend_bbox": [
+        153.2,
+        7.5,
+        446.8,
+        48.3
+      ],
+      "fig_bbox": [
+        0.0,
+        0.0,
+        600.0,
+        624.0
+      ],
+      "image": "final_legend_2.png"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 單市 2 條：圖例不遮資料（在繪圖區下方）",
+    "expectation": "圖例頂端 ≤ axes 底部，間距 ≥ 4px",
+    "observed": {
+      "legend_top": 48.3,
+      "axes_bottom": 134.4,
+      "gap": 86.1
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 單市 2 條：圖例字級",
+    "expectation": "10pt ≈ 12.70 CSS px",
+    "observed": {
+      "font_pt": 10.0,
+      "css_px": 12.7
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 2 市 4 條：圖例 4 條不裁切",
+    "expectation": "圖例完整在畫布內",
+    "observed": {
+      "labels": [
+        "台北市 最高溫",
+        "台北市 最低溫",
+        "高雄市 最高溫",
+        "高雄市 最低溫"
+      ],
+      "legend_bbox": [
+        81.5,
+        7.5,
+        518.5,
+        82.4
+      ],
+      "fig_bbox": [
+        0.0,
+        0.0,
+        600.0,
+        624.0
+      ],
+      "image": "final_legend_4.png"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 2 市 4 條：圖例不遮資料（在繪圖區下方）",
+    "expectation": "圖例頂端 ≤ axes 底部，間距 ≥ 4px",
+    "observed": {
+      "legend_top": 82.4,
+      "axes_bottom": 168.5,
+      "gap": 86.1
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 2 市 4 條：圖例字級",
+    "expectation": "10pt ≈ 12.70 CSS px",
+    "observed": {
+      "font_pt": 10.0,
+      "css_px": 12.7
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 3 市雙線 6 條：圖例 6 條不裁切",
+    "expectation": "圖例完整在畫布內",
+    "observed": {
+      "labels": [
+        "台北市 最高溫",
+        "台北市 最低溫",
+        "高雄市 最高溫",
+        "高雄市 最低溫",
+        "台中市 最高溫",
+        "台中市 最低溫"
+      ],
+      "legend_bbox": [
+        81.5,
+        7.5,
+        518.5,
+        116.5
+      ],
+      "fig_bbox": [
+        0.0,
+        0.0,
+        600.0,
+        624.0
+      ],
+      "image": "final_legend_6.png"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 3 市雙線 6 條：圖例不遮資料（在繪圖區下方）",
+    "expectation": "圖例頂端 ≤ axes 底部，間距 ≥ 4px",
+    "observed": {
+      "legend_top": 116.5,
+      "axes_bottom": 202.6,
+      "gap": 86.1
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 3 市雙線 6 條：圖例字級",
+    "expectation": "10pt ≈ 12.70 CSS px",
+    "observed": {
+      "font_pt": 10.0,
+      "css_px": 12.7
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "R2 375px 三市雙線實頁面",
+    "expectation": "mobile 圖、無水平滾動、圖片未被裁切（clientWidth ≤ 容器）",
+    "observed": {
+      "clientWidth": 343,
+      "naturalWidth": 600,
+      "naturalHeight": 624,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "src": "forecast_Taipei-Taichung-Kaohsiung_5d_both_mobile.png?v=1798211099317"
+    },
+    "verdict": "PASS"
+  }
+]

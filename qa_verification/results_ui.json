@@ -13,10 +13,10 @@
     "item": "V2 375 寬取用 mobile variant",
     "expectation": "currentSrc 為 mobile PNG、naturalWidth=600",
     "observed": {
-      "currentSrc": "http://127.0.0.1:5000/static/forecast_Taipei_5d_both_mobile.png?v=1798210329797",
+      "currentSrc": "http://127.0.0.1:5000/static/forecast_Taipei_5d_both_mobile.png?v=1798211078522",
       "naturalWidth": 600,
       "renderedWidth": 343,
-      "alt": "台北市 5 日氣溫預報圖，資料時間 2026-12-25 22:49（Asia/Taipei）"
+      "alt": "台北市 5 日氣溫預報圖，資料時間 2026-12-25 23:04（Asia/Taipei）"
     },
     "verdict": "PASS"
   },
@@ -48,16 +48,16 @@
     "item": "V6 送出後停在結果區、狀態內容不被 sticky 控制列遮住",
     "expectation": "scrollY > 0、#result 在視窗、狀態徽章 top ≥ sticky 底部",
     "observed": {
-      "scrollY_before": 695,
-      "scrollY": 100,
-      "statusTop": 267.734375,
+      "scrollY_before": 745,
+      "scrollY": 90,
+      "statusTop": 277.734375,
       "controlsBottom": 270.40625,
-      "statusBottom": 467.84375,
-      "badgeTop": 281.734375,
+      "statusBottom": 477.84375,
+      "badgeTop": 291.734375,
       "innerHeight": 667,
       "anchor": "#result",
       "active": "BODY",
-      "sectionOverlapPx": 2.671875
+      "sectionOverlapPx": 0
     },
     "verdict": "PASS"
   },
@@ -74,17 +74,17 @@
   {
     "item": "V8 390 寬三市圖仍取 mobile variant",
     "expectation": "currentSrc 為 mobile PNG",
-    "observed": "http://127.0.0.1:5000/static/forecast_Taipei-Taichung-Kaohsiung_7d_both_mobile.png?v=1798210335994",
+    "observed": "http://127.0.0.1:5000/static/forecast_Taipei-Taichung-Kaohsiung_7d_both_mobile.png?v=1798211115057",
     "verdict": "PASS"
   },
   {
     "item": "V9 桌機取用 desktop variant",
     "expectation": "currentSrc 為 desktop PNG、naturalWidth=1000",
     "observed": {
-      "currentSrc": "http://127.0.0.1:5000/static/forecast_Taipei_5d_both_desktop.png?v=1798210329734",
+      "currentSrc": "http://127.0.0.1:5000/static/forecast_Taipei_5d_both_desktop.png?v=1798211078441",
       "naturalWidth": 1000,
       "renderedWidth": 1000,
-      "alt": "台北市 5 日氣溫預報圖，資料時間 2026-12-25 22:49（Asia/Taipei）"
+      "alt": "台北市 5 日氣溫預報圖，資料時間 2026-12-25 23:04（Asia/Taipei）"
     },
     "verdict": "PASS"
   },
@@ -93,10 +93,10 @@
     "expectation": "currentSrc 為 desktop PNG",
     "observed": {
       "img": {
-        "currentSrc": "http://127.0.0.1:5000/static/forecast_Taipei_5d_both_desktop.png?v=1798210329734",
+        "currentSrc": "http://127.0.0.1:5000/static/forecast_Taipei_5d_both_desktop.png?v=1798211078441",
         "naturalWidth": 1000,
         "renderedWidth": 343,
-        "alt": "台北市 5 日氣溫預報圖，資料時間 2026-12-25 22:49（Asia/Taipei）"
+        "alt": "台北市 5 日氣溫預報圖，資料時間 2026-12-25 23:04（Asia/Taipei）"
       },
       "scrollWidth": 375
     },
@@ -142,13 +142,13 @@
     "observed": {
       "clientWidth": 342.984375,
       "naturalWidth": 600,
-      "naturalHeight": 536,
+      "naturalHeight": 624,
       "css_px": {
         "title": 17.78,
         "axis": 15.24,
         "tick": 13.97,
         "annotation": 12.7,
-        "legend": 11.43
+        "legend": 12.7
       }
     },
     "verdict": "PASS"

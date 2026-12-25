@@ -87,18 +87,21 @@ VARIANT_STYLES = {
         "axis_size": 12,
         "tick_size": 10,
         "annot_size": 9,
+        "legend_size": 9,
         "marker_size": 6,
         "line_width": 2.0,
     },
     "mobile": {
         # 手機版不用 CSS 縮放大圖，而是輸出接近實際顯示寬度（約 345 CSS px）的高密度小圖：
-        # 600 實體像素 ÷ 345 顯示像素 ≈ 1.74x，字級換算後約 12–18 CSS px 才看得清。
-        "figsize": (3.75, 3.35),
+        # 600 實體像素 ÷ 343 顯示像素 ≈ 1.75x，1pt ≈ 1.27 CSS px，
+        # 因此圖例與資料標註都取 10pt（約 12.7 CSS px）確保可讀。
+        "figsize": (3.75, 3.9),
         "dpi": 160,
         "title_size": 14,
         "axis_size": 12,
         "tick_size": 11,
         "annot_size": 10,
+        "legend_size": 10,
         "marker_size": 5,
         "line_width": 1.8,
     },
@@ -450,8 +453,28 @@ def plot_temperature_trend(
         legend_handles, legend_labels = ax.get_legend_handles_labels()
         if variant == "mobile":
             columns = 2 if len(legend_labels) > 3 else len(legend_labels)
-            rows = -(-len(legend_labels) // columns)
-            fig.subplots_adjust(left=0.17, right=0.97, top=0.86, bottom=0.16 + rows * 0.085)
+            # 先建立圖外圖例、量出實際高度，再回頭讓出下方空間：
+            # 不寫死列高，圖例變多或字級變動時版面仍不會重疊或被裁切。
+            fig.legend(
+                legend_handles,
+                legend_labels,
+                loc="lower center",
+                ncol=columns,
+                fontsize=style["legend_size"],
+                frameon=False,
+                bbox_to_anchor=(0.5, 0.012),
+                handletextpad=0.6,
+                columnspacing=1.2,
+                borderaxespad=0.0,
+            )
+            fig.canvas.draw()
+            legend_ratio = fig.legends[0].get_window_extent().height / (
+                fig.get_size_inches()[1] * fig.dpi
+            )
+            # 0.15 是刻度標籤 +「日期」軸標題需要的空間（圖高比例，實測留 8px 以上間距）
+            fig.subplots_adjust(
+                left=0.17, right=0.97, top=0.88, bottom=min(0.6, legend_ratio + 0.15)
+            )
         else:
             fig.tight_layout()
 
@@ -459,21 +482,10 @@ def plot_temperature_trend(
             _draw_annotation(ax, spec, style["annot_size"], total=len(positions))
 
         if variant == "mobile":
-            # 手機版圖例一律放圖外下方：圖内空間不足以同時容納折線、標註與圖例
-            fig.legend(
-                legend_handles,
-                legend_labels,
-                loc="lower center",
-                ncol=columns,
-                fontsize=style["tick_size"] - 2,
-                frameon=False,
-                bbox_to_anchor=(0.5, 0.0),
-                handletextpad=0.6,
-                columnspacing=1.2,
-            )
+            pass  # 圖例已在讓位前建立
         elif multi:
             ax.legend(
-                fontsize=style["tick_size"] - 1,
+                fontsize=style["legend_size"],
                 framealpha=1.0,
                 facecolor="white",
                 edgecolor="#dfe3e8",
@@ -482,7 +494,7 @@ def plot_temperature_trend(
                 borderaxespad=0.3,
             )
         else:
-            ax.legend(fontsize=style["tick_size"], framealpha=0.9, loc="best")
+            ax.legend(fontsize=style["legend_size"], framealpha=0.9, loc="best")
         directory = os.path.dirname(filename)
         if directory:
             os.makedirs(directory, exist_ok=True)
