@@ -1,4 +1,5 @@
-requests
-pandas
-matplotlib
-flask
+flask==3.0.3
+requests==2.32.3
+pandas==2.2.3
+matplotlib==3.9.2
+pytest==8.3.3
