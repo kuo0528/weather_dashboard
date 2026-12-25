@@ -185,6 +185,8 @@
             border: 1px solid #f0d48a;
             color: #6b4b00;
             font-size: 0.9rem;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         .notices li + li {
@@ -215,6 +217,10 @@
 
         .status--error {
             border-left-color: var(--danger);
+        }
+
+        #result {
+            scroll-margin-top: 12px;
         }
 
         .status__badge {
@@ -401,7 +407,12 @@
         /* 行動端：< 768px 控制列縱向堆疊並 sticky 置頂，圖片滿寬 */
         @media (max-width: 767px) {
             body {
-                padding: 10px 10px 24px;
+                padding: 8px 8px 24px;
+            }
+
+            /* sticky 控制列的高度（實測 375px 約 270px），錨點跳轉時預留空間避免遮住狀態列 */
+            #result {
+                scroll-margin-top: 268px;
             }
 
             .header h1 {
@@ -412,15 +423,21 @@
                 position: sticky;
                 top: 0;
                 z-index: 20;
-                padding: 12px;
-                gap: 10px;
+                padding: 10px;
+                gap: 8px;
                 border-radius: 0 0 12px 12px;
                 box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
             }
 
+            .controls legend {
+                font-size: 0.78rem;
+                margin-bottom: 4px;
+            }
+
             .city-grid {
                 grid-template-columns: repeat(3, minmax(0, 1fr));
-                max-height: 100px;
+                gap: 6px;
+                max-height: 96px;
                 overflow-y: auto;
                 padding-right: 2px;
             }
@@ -449,7 +466,7 @@
             }
 
             .card {
-                padding: 12px;
+                padding: 8px;
             }
 
             .summary__city {
@@ -476,7 +493,7 @@
         </ul>
         {% endif %}
 
-        <form class="controls" action="/" method="get">
+        <form class="controls" action="/#result" method="get">
             <fieldset>
                 <legend>選擇縣市（最多 3 個，可疊圖比較）</legend>
                 <div class="city-grid">
@@ -514,7 +531,7 @@
             </div>
         </form>
 
-        <section class="status status--{{ status.state }}" aria-live="polite">
+        <section class="status status--{{ status.state }}" id="result" aria-live="polite">
             <span class="status__badge">{{ status.label }}</span>
             {% if status.fetched_at %}
             <span class="status__item">資料時間 {{ status.fetched_at }}（{{ status.timezone }}）</span>
