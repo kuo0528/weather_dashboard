@@ -52,6 +52,8 @@ AUTO_VARIANT = "auto"
 # 太長會讓「預報」失去意義，太短等於沒有快取。可用環境變數調整。
 CACHE_TTL_SECONDS = int(os.environ.get("WEATHER_CACHE_TTL_SECONDS", "900"))
 MAX_CACHED_IMAGES = int(os.environ.get("WEATHER_MAX_CACHED_IMAGES", "64"))
+# 失敗冷卻：斷網時避免每個請求都重試 3 次打爆上游與拖慢回應
+RETRY_COOLDOWN_SECONDS = int(os.environ.get("WEATHER_RETRY_COOLDOWN_SECONDS", "30"))
 
 TIMEZONE_NAME = "Asia/Taipei"
 TIMEZONE = ZoneInfo(TIMEZONE_NAME)
@@ -72,6 +74,12 @@ class Query:
     variant: str
     refresh: bool
     notices: tuple[str, ...]
+
+
+def _preview(value: str, limit: int = 12) -> str:
+    """把使用者輸入截短再回顯，避免超長參數撐破版面。"""
+    text = (value or "").replace("\n", " ").replace("\r", " ").strip()
+    return text if len(text) <= limit else f"{text[:limit]}…"
 
 
 def parse_query(args) -> Query:
@@ -95,12 +103,13 @@ def parse_query(args) -> Query:
         selected = [DEFAULT_CITY]
         if invalid:
             notices.append(
-                f"縣市參數無效（{'、'.join(invalid[:3])}），已顯示 {CITIES[DEFAULT_CITY]['name_tw']}。"
+                f"縣市參數無效（{'、'.join(_preview(key) for key in invalid[:3])}），"
+                f"已顯示 {CITIES[DEFAULT_CITY]['name_tw']}。"
             )
         elif raw_city_count == 0 and args.getlist("city"):
             notices.append(f"未選擇任何縣市，已顯示 {CITIES[DEFAULT_CITY]['name_tw']}。")
     elif invalid:
-        notices.append(f"已忽略無效縣市：{'、'.join(invalid[:3])}。")
+        notices.append(f"已忽略無效縣市：{'、'.join(_preview(key) for key in invalid[:3])}。")
 
     dropped: list[str] = []
     if len(selected) > MAX_CITIES:
@@ -120,12 +129,16 @@ def parse_query(args) -> Query:
     if raw_days is None or not raw_days.strip():
         days = DEFAULT_DAYS
     else:
-        try:
-            requested = int(raw_days.strip())
-        except (TypeError, ValueError):
+        # 只接受 ASCII 整數：int() 會放行 "1_0"、全形 "１"、阿拉伯 "٣"，一律視為非法
+        raw_value = raw_days.strip()
+        if not re.fullmatch(r"[0-9]+", raw_value):
             days = DEFAULT_DAYS
-            notices.append(f"天數「{raw_days.strip()[:12]}」不是有效整數，已改用預設 {DEFAULT_DAYS} 天。")
+            notices.append(
+                f"天數「{_preview(raw_value)}」必須是 {DAYS_MIN}–{DAYS_MAX} 的整數，"
+                f"已改用預設 {DEFAULT_DAYS} 天。"
+            )
         else:
+            requested = int(raw_value)
             days = max(DAYS_MIN, min(DAYS_MAX, requested))
             if days != requested:
                 notices.append(f"天數僅支援 {DAYS_MIN}–{DAYS_MAX} 天，已調整為 {days} 天。")
@@ -167,6 +180,7 @@ class DataEntry:
 _data_cache: dict[tuple[tuple[str, ...], int], DataEntry] = {}
 _render_cache: dict[tuple[tuple[str, ...], int, str, str], dict] = {}
 _key_locks: dict[tuple[tuple[str, ...], int], threading.Lock] = {}
+_failure_cache: dict[tuple[tuple[str, ...], int], tuple[datetime, str]] = {}
 _cache_lock = threading.Lock()
 _render_lock = threading.Lock()  # Matplotlib pyplot 全域狀態非執行緒安全，繪圖序列化
 
@@ -197,6 +211,7 @@ def reset_runtime_state() -> None:
         _data_cache.clear()
         _render_cache.clear()
         _key_locks.clear()
+        _failure_cache.clear()
         fetch_calls = 0
     os.makedirs(STATIC_FOLDER, exist_ok=True)
     for name in os.listdir(STATIC_FOLDER):
@@ -242,11 +257,22 @@ def load_data(query: Query) -> tuple[DataEntry | None, str, str | None]:
     with _key_lock(key):
         with _cache_lock:
             cached = _data_cache.get(key)
+            failure = _failure_cache.get(key)
         # 若在排隊期間別的請求已經完成抓取（fetched_at >= 開始等待時間）就直接沿用，
         # 讓併發的冷啟／refresh 只打一次 API；循序操作仍會真的重新抓取。
         if cached is not None and _is_fresh(cached):
             if not query.refresh or cached.fetched_at >= started:
                 return cached, "cached", None
+
+        # 失敗冷卻：剛失敗過的 key 在冷卻時間內不再重試（含手動 refresh）
+        if failure is not None:
+            elapsed = (started - failure[0]).total_seconds()
+            if elapsed < RETRY_COOLDOWN_SECONDS:
+                wait = max(1, int(RETRY_COOLDOWN_SECONDS - elapsed))
+                reason = f"{failure[1]}（{wait} 秒後才會再嘗試）"
+                if cached is not None:
+                    return cached, "stale", reason
+                return None, "error", reason
 
         targets = [{"key": city_key, **CITIES[city_key]} for city_key in query.cities]
         with _cache_lock:
@@ -270,6 +296,7 @@ def load_data(query: Query) -> tuple[DataEntry | None, str, str | None]:
             )
             with _cache_lock:
                 _data_cache[key] = entry
+                _failure_cache.pop(key, None)
                 for stale_key in [
                     item for item in _render_cache if item[0] == key[0] and item[1] == key[1]
                 ]:
@@ -277,6 +304,8 @@ def load_data(query: Query) -> tuple[DataEntry | None, str, str | None]:
             return entry, "fresh", None
 
     reason = "；".join(dict.fromkeys(failures.values())) or "無法取得任何縣市資料"
+    with _cache_lock:
+        _failure_cache[key] = (_now(), reason)
     if cached is not None:
         return cached, "stale", reason
     return None, "error", reason
@@ -426,12 +455,15 @@ def index():
         status["label"] = "圖表產生失敗"
         status["detail"] = f"{render_error}，可點「立即更新」重試。"
 
-    names = [CITIES[key]["name_tw"] for key in query.cities]
-    if len(names) == 1:
-        alt_text = f"{names[0]} {query.days} 日氣溫預報圖"
+    # alt 文字以「實際出圖」的縣市為準，避免列出取不到的縣市
+    chart_names = [frame.name_tw for frame in entry.frames] if entry else []
+    if len(chart_names) == 1:
+        alt_text = f"{chart_names[0]} {query.days} 日氣溫預報圖"
+    elif chart_names:
+        alt_text = f"{'、'.join(chart_names)} {query.days} 日氣溫對比圖"
     else:
-        alt_text = f"{'、'.join(names)} {query.days} 日氣溫對比圖"
-    if status["fetched_at"]:
+        alt_text = f"{query.days} 日氣溫預報圖（目前無可顯示資料）"
+    if status["fetched_at"] and chart_names:
         alt_text = f"{alt_text}，資料時間 {status['fetched_at']}（{TIMEZONE_NAME}）"
 
     retry_url = url_for(

@@ -21,10 +21,10 @@
     "observed": {
       "code": 200,
       "ctype": "image/png",
-      "bytes": 53902
+      "bytes": 54361
     },
     "verdict": "PASS",
-    "evidence": "/static/forecast_Taipei_5d_both_desktop.png?v=1798208258961"
+    "evidence": "/static/forecast_Taipei_5d_both_desktop.png?v=1798210479544"
   },
   {
     "item": "A3 圖片檔名帶 city/days/mode/variant",
@@ -40,7 +40,7 @@
       "code": 200,
       "days": "5",
       "notices": [
-        "天數「abc」不是有效整數，已改用預設 5 天。"
+        "天數「abc」必須是 1–7 的整數，已改用預設 5 天。"
       ]
     },
     "verdict": "PASS",
@@ -79,20 +79,20 @@
       "code": 200,
       "days": "5",
       "notices": [
-        "天數「3.5」不是有效整數，已改用預設 5 天。"
+        "天數「3.5」必須是 1–7 的整數，已改用預設 5 天。"
       ]
     },
     "verdict": "PASS",
     "evidence": ""
   },
   {
-    "item": "B5 days=-3",
-    "expectation": "200、夾到 1 天",
+    "item": "B5 days=-3（非純數字）",
+    "expectation": "200、回退 5 天並提示（不視為可解析整數）",
     "observed": {
       "code": 200,
-      "days": "1",
+      "days": "5",
       "notices": [
-        "天數僅支援 1–7 天，已調整為 1 天。"
+        "天數「-3」必須是 1–7 的整數，已改用預設 5 天。"
       ]
     },
     "verdict": "PASS",
@@ -109,17 +109,68 @@
     "evidence": ""
   },
   {
-    "item": "B7 days=1_0（Python int 允許底線）",
-    "expectation": "應視為非法輸入並回退預設 5",
+    "item": "B7 days=1_0（應視為非法整數）",
+    "expectation": "回退 5 並提示必須是 1–7 的整數",
     "observed": {
       "code": 200,
+      "days": "5",
+      "notices": [
+        "天數「1_0」必須是 1–7 的整數，已改用預設 5 天。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B13 days=１（全形）",
+    "expectation": "回退 5 並提示必須是 1–7 的整數",
+    "observed": {
+      "code": 200,
+      "days": "5",
+      "notices": [
+        "天數「１」必須是 1–7 的整數，已改用預設 5 天。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B14 days=٣（阿拉伯數字）",
+    "expectation": "回退 5 並提示必須是 1–7 的整數",
+    "observed": {
+      "code": 200,
+      "days": "5",
+      "notices": [
+        "天數「٣」必須是 1–7 的整數，已改用預設 5 天。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B15 days=+3",
+    "expectation": "回退 5 並提示必須是 1–7 的整數",
+    "observed": {
+      "code": 200,
+      "days": "5",
+      "notices": [
+        "天數「+3」必須是 1–7 的整數，已改用預設 5 天。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B16 days=8（ASCII 越界仍夾回 7）",
+    "expectation": "7 天 + 調整提示",
+    "observed": {
       "days": "7",
       "notices": [
         "天數僅支援 1–7 天，已調整為 7 天。"
       ]
     },
-    "verdict": "FAIL",
-    "evidence": "若顯示 7 天代表 '1_0' 被 int() 解析為 10 再夾到 7"
+    "verdict": "PASS",
+    "evidence": ""
   },
   {
     "item": "B8 city=Nowhere",
@@ -206,7 +257,7 @@
       "state": "fresh",
       "badge": "最新抓取",
       "fetch_log": 2,
-      "fetched_at": "2026-12-25 22:17"
+      "fetched_at": "2026-12-25 22:54"
     },
     "verdict": "PASS",
     "evidence": ""
@@ -216,7 +267,7 @@
     "expectation": "高雄 3 天圖檔名與台北不同、狀態為 fresh",
     "observed": {
       "status": "fresh",
-      "img": "/static/forecast_Kaohsiung_3d_both_desktop.png?v=1798208274615"
+      "img": "/static/forecast_Kaohsiung_3d_both_desktop.png?v=1798210497226"
     },
     "verdict": "PASS",
     "evidence": ""
@@ -265,7 +316,7 @@
       "expected_diff": 7.5,
       "expected_day": "12/25",
       "status": "fresh",
-      "img": "/static/forecast_Taipei-Kaohsiung_5d_max_desktop.png?v=1798208280397"
+      "img": "/static/forecast_Taipei-Kaohsiung_5d_max_desktop.png?v=1798210501461"
     },
     "verdict": "PASS",
     "evidence": ""
@@ -275,7 +326,7 @@
     "expectation": "200、圖例含 3 市（檔名排序正規化）、有比較結論",
     "observed": {
       "status": "fresh",
-      "img": "/static/forecast_Taipei-Taichung-Kaohsiung_5d_max_desktop.png?v=1798208287351",
+      "img": "/static/forecast_Taipei-Taichung-Kaohsiung_5d_max_desktop.png?v=1798210523248",
       "comparison": "本週最大單日高溫差 7.5°C（12/25 高雄市 28.1°C / 台北市 20.6°C）"
     },
     "verdict": "PASS",
@@ -288,6 +339,7 @@
       "codes": [
         200
       ],
+      "key": "Taoyuan/6",
       "fetches": 1
     },
     "verdict": "PASS",
@@ -301,10 +353,10 @@
         200
       ],
       "taipei": [
-        "/static/forecast_Taipei_3d_both_desktop.png?v=1798208266158"
+        "/static/forecast_Taipei_3d_both_desktop.png?v=1798210484920"
       ],
       "kaohsiung": [
-        "/static/forecast_Kaohsiung_7d_both_desktop.png?v=1798208291723"
+        "/static/forecast_Kaohsiung_7d_both_desktop.png?v=1798210527365"
       ]
     },
     "verdict": "PASS",
@@ -315,7 +367,7 @@
     "expectation": "md5 相同",
     "observed": {
       "ref": "ref_Taipei_3.png",
-      "src": "/static/forecast_Taipei_3d_both_desktop.png?v=1798208266158",
+      "src": "/static/forecast_Taipei_3d_both_desktop.png?v=1798210484920",
       "md5_equal": true
     },
     "verdict": "PASS",
@@ -326,7 +378,7 @@
     "expectation": "md5 相同",
     "observed": {
       "ref": "ref_Kaohsiung_7.png",
-      "src": "/static/forecast_Kaohsiung_7d_both_desktop.png?v=1798208291723",
+      "src": "/static/forecast_Kaohsiung_7d_both_desktop.png?v=1798210527365",
       "md5_equal": true
     },
     "verdict": "PASS",

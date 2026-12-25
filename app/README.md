@@ -7,13 +7,15 @@
 ## 功能特點（v1.1 – v1.5）
 
 - **多縣市支援**：內建台灣 12 個主要縣市座標，單選看單市趨勢。
-- **自訂天數**：1–7 天；非法值一律回退或夾回邊界並在頁面提示，不會 500。
-- **中文字型 fallback**：`Microsoft JhengHei` → `Noto Sans CJK TC/SC/JP` → `WenQuanYi` 等，
-  Linux 容器不再出現方框；圖表文案（標題、軸、圖例）全部中文化。
+- **自訂天數**：1–7 天；只接受 ASCII 整數（`1_0`、全形 `１`、阿拉伯 `٣` 一律視為非法並回退預設 5），
+  超出 1–7 的整數夾回邊界，兩者都會在頁面提示，不會 500。
+- **中文字型 fallback**：依序探測 `Microsoft JhengHei` → `Noto Sans CJK TC/SC/JP` → `Noto Sans TC`
+  → `WenQuanYi` 等，Linux 容器不再出現方框；圖表文案（標題、軸、圖例）全部中文化。
 - **請求硬化**：connect 3s / read 8s 分離 timeout；僅對 429、5xx、連線錯誤重試（上限 2 次、指數退避）；
   錯誤分類成逾時／連線／HTTP／資料格式，回給頁面顯示。
 - **快取與狀態列**：資料快取 15 分鐘，狀態列區分「最新抓取／快取命中／非最新資料」，
   並顯示資料時間、效期與失敗原因；`重新整理` 或「立即更新」按鈕可強制重抓。
+- **失敗冷卻**：同一組參數抓取失敗後 30 秒內不再重試（含手動更新），避免斷網時每個請求都打 3 次上游。
 - **多市疊圖比較（2–3 市）**：預設台北 vs 高雄；顏色固定對應城市（色盲友善 + 不同 marker），
   ≥2 市時只標各市極值，圖下方給一句「本週最大單日高溫差」結論。
 - **一週洞察**：最熱日、最冷日、單日最大日夜溫差、隔日升降溫（上限 4 句，純伺服器端渲染）。
@@ -38,9 +40,10 @@ sudo apt-get install -y fonts-noto-cjk        # Debian/Ubuntu
 fc-list :lang=zh                              # 應可看到 Noto Sans CJK
 ```
 
-`fonts-noto-cjk` 是 `.ttc` 集合檔，matplotlib 只會註冊第一個 face（`Noto Sans CJK JP`），
-該 face 仍涵蓋繁體中文字形；若另裝 `Noto Sans TC` 等單一語系字型，會優先被採用。
-容器沒有 root 時，可把字型檔放到 `/usr/share/fonts` 或 `~/.fonts` 後執行 `fc-cache -f`。
+`fonts-noto-cjk` 是 `.ttc` 集合檔，matplotlib 只會註冊第一個 face（本環境實測為 `Noto Sans CJK JP`），
+該 face 仍涵蓋繁體中文字形，因此程式會直接採用它；若系統另裝 `Noto Sans TC`、`PingFang TC` 等
+單一語系字型，fallback 鏈會優先選到它們。容器沒有 root 時，可把字型檔放到
+`/usr/share/fonts` 或 `~/.fonts` 後執行 `fc-cache -f`。
 
 ### 3. 啟動
 
@@ -59,6 +62,7 @@ WEATHER_DEBUG=1 python app.py      # 開發時開 debug（預設關閉）
 | `WEATHER_DEBUG` | 關 | `1/true/yes` 開啟 Flask debug |
 | `WEATHER_CACHE_TTL_SECONDS` | `900` | 資料快取 TTL（15 分鐘） |
 | `WEATHER_MAX_CACHED_IMAGES` | `64` | `static/` 內 PNG 保留上限（超過依 mtime 刪最舊） |
+| `WEATHER_RETRY_COOLDOWN_SECONDS` | `30` | 抓取失敗後的冷卻秒數（冷卻期內不再重試上游） |
 
 ## 快取與新鮮度契約
 
@@ -71,6 +75,9 @@ WEATHER_DEBUG=1 python app.py      # 開發時開 debug（預設關閉）
 - **重啟服務即清空快取**（並刪除 `static/forecast_*.png`），首次載入會回到「全新抓取」，此為預期行為。
 - 快取為**單進程記憶體**：多 worker（gunicorn）下會各自不一致，升級路徑是改檔案快取或外部快取（Redis）。
 - 併發：同一 `(city(ies), days)` 的冷啟動請求會排隊（single-flight），避免一次湧入打出多次 API。
+- 失敗冷卻：抓取失敗後 30 秒內（含手動「立即更新」）不再重試，狀態列會寫「N 秒後才會再嘗試」；
+  斷網時不會每個請求都重試 3 次。
+- 表單送出後會帶 `#result` 錨點回到狀態列，不會跳回頁首。
 
 ## 多縣市比較
 

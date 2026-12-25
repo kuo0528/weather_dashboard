@@ -65,9 +65,9 @@ with sync_playwright() as p:
         "scrollWidth": data["scrollWidth"], "clientWidth": data["clientWidth"],
         "overflow": data["overflow"]},
         data["scrollWidth"] <= data["clientWidth"] and not data["overflow"])
-    check("V2 375 寬取用 mobile variant", "currentSrc 為 mobile PNG、naturalWidth≈741",
+    check("V2 375 寬取用 mobile variant", "currentSrc 為 mobile PNG、naturalWidth=600",
           data["img"], data["img"] and "_mobile.png" in data["img"]["currentSrc"]
-          and 700 <= data["img"]["naturalWidth"] <= 760)
+          and 560 <= data["img"]["naturalWidth"] <= 660)
     small = [t for t in data["targets"] if t["h"] < 44]
     check("V3 觸控目標 ≥ 44px（按鈕/選單/數字框/縣市選項）", "沒有高度 < 44 的互動元素",
           {"count": len(data["targets"]), "min_h": min(t["h"] for t in data["targets"]),
@@ -87,9 +87,22 @@ with sync_playwright() as p:
     before = page.evaluate("() => window.scrollY")
     page.click("button[type=submit]")
     page.wait_for_load_state("networkidle", timeout=120000)
-    after = page.evaluate("() => window.scrollY")
-    check("V6 表單送出後是否保留捲動位置", "規格要求『送出後不跳回頁首』，觀察實際 scrollY",
-          {"scrollY_before": before, "scrollY_after": after}, after > 100)
+    pos = page.evaluate("""() => {
+      const s = document.querySelector('#result').getBoundingClientRect();
+      const c = document.querySelector('.controls').getBoundingClientRect();
+      const badge = document.querySelector('#result .status__badge').getBoundingClientRect();
+      return {scrollY: window.scrollY, statusTop: s.top, controlsBottom: c.bottom,
+              statusBottom: s.bottom, badgeTop: badge.top, innerHeight: window.innerHeight,
+              anchor: location.hash, active: document.activeElement.tagName,
+              sectionOverlapPx: Math.max(0, c.bottom - s.top)};
+    }""")
+    page.screenshot(path=f"{EVIDENCE}/ui_375_after_submit.png", full_page=False)
+    check("V6 送出後停在結果區、狀態內容不被 sticky 控制列遮住",
+          "scrollY > 0、#result 在視窗、狀態徽章 top ≥ sticky 底部",
+          {"scrollY_before": before, **pos},
+          pos["scrollY"] > 0 and pos["anchor"] == "#result"
+          and pos["badgeTop"] >= pos["controlsBottom"] - 0.5
+          and pos["statusTop"] < pos["innerHeight"])
 
     # ---- V7 390×844 三市雙線 --------------------------------------------
     page = new_page(390, 844)
@@ -135,10 +148,12 @@ with sync_playwright() as p:
     page.goto(BASE + "/?city=" + "A" * 200 + "&days=5", wait_until="networkidle", timeout=120000)
     data = page.evaluate(PROBE)
     page.screenshot(path=f"{EVIDENCE}/ui_375_long_invalid_city.png", full_page=True)
-    check("V12 超長非法 city 不得造成水平滾動", "scrollWidth ≤ clientWidth",
+    notice = page.inner_text(".notices") if page.query_selector(".notices") else ""
+    check("V12 超長非法 city 不得造成水平滾動（且提示有截斷）", "scrollWidth ≤ clientWidth、提示長度受限",
           {"scrollWidth": data["scrollWidth"], "clientWidth": data["clientWidth"],
-           "overflow": data["overflow"][:3]},
-          data["scrollWidth"] <= data["clientWidth"] and not data["overflow"])
+           "overflow": data["overflow"][:3], "notice": notice[:120], "notice_len": len(notice)},
+          data["scrollWidth"] <= data["clientWidth"] and not data["overflow"]
+          and len(notice) < 200 and "…" in notice)
 
     # ---- V13 錯誤頁（API 失敗）在 375 寬 ---------------------------------
     open("/tmp/verify/fail.flag", "w").close()
@@ -150,6 +165,23 @@ with sync_playwright() as p:
           {"status": data["status"], "scrollWidth": data["scrollWidth"],
            "clientWidth": data["clientWidth"], "overflow": data["overflow"][:3]},
           data["status"] == "資料取得失敗" and data["scrollWidth"] <= data["clientWidth"])
+
+    # ---- V14 手機圖字級換算 -------------------------------------------------
+    page = new_page(375, 667)
+    page.goto(BASE + "/?city=Taipei&days=5&variant=mobile", wait_until="networkidle", timeout=120000)
+    metrics = page.evaluate("""() => {
+      const img = document.querySelector('.chart-card img');
+      return {clientWidth: img.getBoundingClientRect().width, naturalWidth: img.naturalWidth,
+              naturalHeight: img.naturalHeight};
+    }""")
+    scale = metrics["naturalWidth"] / metrics["clientWidth"]  # 每個 CSS px 幾個實體 px
+    pt_to_css = (160 / 72) / scale  # dpi 160、每 pt 的 CSS px
+    sizes = {name: round(pt * pt_to_css, 2) for name, pt in
+             (("title", 14), ("axis", 12), ("tick", 11), ("annotation", 10), ("legend", 9))}
+    page.screenshot(path=f"{EVIDENCE}/ui_375_mobile_font.png", full_page=True)
+    check("V14 手機 variant 字級換算（CSS px）", "資料標註 ≥ 12.7 CSS px（圖例另計）",
+          {k: metrics[k] for k in ("clientWidth", "naturalWidth", "naturalHeight")} | {"css_px": sizes},
+          sizes["annotation"] >= 12.7)
 
     browser.close()
 

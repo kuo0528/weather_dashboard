@@ -45,11 +45,12 @@ class TestWeatherDashboard(unittest.TestCase):
         self.assertIn('data-days="1"', lower.text)
 
     def test_non_numeric_days_falls_back(self):
-        """非整數天數不得 500，回退預設 5 天並提示。"""
-        response = requests.get(BASE_URL, params={"city": "Taipei", "days": "abc"}, timeout=30)
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('data-days="5"', response.text)
-        self.assertIn("不是有效整數", response.text)
+        """非整數天數（含 1_0、全形數字）不得 500，回退預設 5 天並提示。"""
+        for raw in ("abc", "1_0", "１"):
+            response = requests.get(BASE_URL, params={"city": "Taipei", "days": raw}, timeout=30)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('data-days="5"', response.text)
+            self.assertIn("必須是 1–7 的整數", response.text)
 
     def test_unknown_city_falls_back_to_taipei(self):
         """未知縣市回退台北市且選單正確選中，不 500。"""

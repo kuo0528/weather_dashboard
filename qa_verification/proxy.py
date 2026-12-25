@@ -47,6 +47,7 @@ def handle(client):
                 return
             raw += chunk
         head = raw.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+        bump()  # 統計所有 CONNECT 嘗試（含失敗模式），用於冷卻驗證
         if os.path.exists(FAIL_FLAG):
             client.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             client.close()

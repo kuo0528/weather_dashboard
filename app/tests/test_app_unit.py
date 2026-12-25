@@ -135,7 +135,16 @@ def test_error_state_without_cache_renders_200_and_no_broken_image(env):
 
 @pytest.mark.parametrize(
     "query, expected_days",
-    [("days=abc", 5), ("days=3.5", 5), ("days=0", 1), ("days=99", 7), ("days=", 5)],
+    [
+        ("days=abc", 5),
+        ("days=3.5", 5),
+        ("days=0", 1),
+        ("days=99", 7),
+        ("days=", 5),
+        ("days=1_0", 5),
+        ("days=%EF%BC%91", 5),  # 全形 １
+        ("days=%D9%A3", 5),  # 阿拉伯 ٣
+    ],
 )
 def test_invalid_days_fall_back_or_clamp(env, query, expected_days):
     response = env["client"].get(f"/?{query}")
@@ -144,6 +153,47 @@ def test_invalid_days_fall_back_or_clamp(env, query, expected_days):
     assert response.status_code == 200
     assert f'data-days="{expected_days}"' in html
     assert f"_{expected_days}d_" in html  # 檔名與實際出圖天數一致
+
+
+def test_non_ascii_days_leave_a_notice(env):
+    html = text_of(env["client"].get("/?days=1_0"))
+    assert "必須是 1–7 的整數" in html
+
+
+def test_overlong_city_value_is_truncated_in_notice(env):
+    long_value = "A" * 200
+    response = env["client"].get(f"/?city={long_value}")
+    html = text_of(response)
+
+    assert response.status_code == 200
+    assert 'data-city="Taipei"' in html
+    assert long_value not in html
+    assert "A" * 12 + "…" in html
+
+
+def test_alt_text_excludes_failed_city(env):
+    env["state"]["failing"].add("Kaohsiung")
+    html = text_of(env["client"].get("/?city=Taipei&city=Kaohsiung&days=3"))
+
+    alt = re.search(r'alt="([^"]+)"', html).group(1)
+    assert "台北市" in alt
+    assert "高雄市" not in alt
+
+
+def test_failed_fetch_is_cooled_down(env):
+    env["state"]["failing"].add("Taipei")
+    first = text_of(env["client"].get("/"))
+    second = text_of(env["client"].get("/?refresh=1"))
+
+    assert len(env["calls"]) == 1  # 冷卻期內不再重試
+    assert "資料取得失敗" in first
+    assert "秒後才會再嘗試" in second
+
+
+def test_form_submit_returns_to_result_anchor(env):
+    html = text_of(env["client"].get("/"))
+    assert 'action="/#result"' in html
+    assert 'id="result"' in html
 
 
 def test_unknown_city_falls_back_to_taipei(env):
@@ -283,7 +333,12 @@ def test_parse_query_edge_cases():
     assert parse(MultiDict([("days", "abc")])).days == 5
     assert parse(MultiDict([("days", "0")])).days == 1
     assert parse(MultiDict([("days", "99")])).days == 7
-    assert parse(MultiDict([("days", "-3")])).days == 1
+    assert parse(MultiDict([("days", "-3")])).days == 5
+    # 只接受 ASCII 整數
+    assert parse(MultiDict([("days", "1_0")])).days == 5
+    assert parse(MultiDict([("days", "１")])).days == 5
+    assert parse(MultiDict([("days", "٣")])).days == 5
+    assert parse(MultiDict([("days", " 4 ")])).days == 4
     assert parse(MultiDict([("city", "Nowhere")])).cities == ("Taipei",)
     assert parse(MultiDict([("city", "Taipei"), ("city", "Taipei")])).cities == ("Taipei",)
     assert parse(MultiDict([("city", "")])).cities == ("Taipei",)

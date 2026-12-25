@@ -116,7 +116,7 @@ r = get(city="Taipei", days="abc")
 m = meta(r.text)
 check("B1 days=abc", "200、回退 5 天、提示非整數",
       {"code": r.status_code, "days": m["days"], "notices": m["notices"]},
-      r.status_code == 200 and m["days"] == "5" and any("不是有效整數" in n for n in m["notices"]))
+      r.status_code == 200 and m["days"] == "5" and any("必須是 1–7 的整數" in n for n in m["notices"]))
 
 r = get(city="Taipei", days=0)
 m = meta(r.text)
@@ -134,12 +134,13 @@ r = get(city="Taipei", days="3.5")
 m = meta(r.text)
 check("B4 days=3.5", "200、回退 5 天、提示非整數（不得當 3）",
       {"code": r.status_code, "days": m["days"], "notices": m["notices"]},
-      r.status_code == 200 and m["days"] == "5" and any("不是有效整數" in n for n in m["notices"]))
+      r.status_code == 200 and m["days"] == "5" and any("必須是 1–7 的整數" in n for n in m["notices"]))
 
 r = get(city="Taipei", days="-3")
 m = meta(r.text)
-check("B5 days=-3", "200、夾到 1 天", {"code": r.status_code, "days": m["days"], "notices": m["notices"]},
-      r.status_code == 200 and m["days"] == "1")
+check("B5 days=-3（非純數字）", "200、回退 5 天並提示（不視為可解析整數）",
+      {"code": r.status_code, "days": m["days"], "notices": m["notices"]},
+      r.status_code == 200 and m["days"] == "5" and any("必須是 1–7 的整數" in n for n in m["notices"]))
 
 r = get(city="Taipei", days="")
 m = meta(r.text)
@@ -148,10 +149,23 @@ check("B6 days=（空字串）", "200、回退 5 天且不報錯", {"code": r.st
 
 r = get(city="Taipei", days="1_0")
 m = meta(r.text)
-check("B7 days=1_0（Python int 允許底線）", "應視為非法輸入並回退預設 5",
+check("B7 days=1_0（應視為非法整數）", "回退 5 並提示必須是 1–7 的整數",
       {"code": r.status_code, "days": m["days"], "notices": m["notices"]},
-      r.status_code == 200 and m["days"] == "5",
-      "若顯示 7 天代表 '1_0' 被 int() 解析為 10 再夾到 7")
+      r.status_code == 200 and m["days"] == "5" and any("必須是 1–7 的整數" in n for n in m["notices"]))
+
+for tag, raw in (("B13 days=１（全形）", "１"), ("B14 days=٣（阿拉伯數字）", "٣"), ("B15 days=+3", "+3")):
+    resp = get(city="Taipei", days=raw)
+    mm = meta(resp.text)
+    check(tag, "回退 5 並提示必須是 1–7 的整數",
+          {"code": resp.status_code, "days": mm["days"], "notices": mm["notices"]},
+          resp.status_code == 200 and mm["days"] == "5"
+          and any("必須是 1–7 的整數" in n for n in mm["notices"]))
+
+resp = get(city="Taipei", days=8)
+mm = meta(resp.text)
+check("B16 days=8（ASCII 越界仍夾回 7）", "7 天 + 調整提示",
+      {"days": mm["days"], "notices": mm["notices"]},
+      mm["days"] == "7" and any("已調整為 7 天" in n for n in mm["notices"]))
 
 r = get(city="Nowhere", days=3)
 m = meta(r.text)
@@ -286,12 +300,20 @@ def hit(params):
     return resp.status_code, src.group(1) if src else None
 
 
-fetch_before = log_fetch_count("cities=Hualien days=2")
+# 選一個本次尚未抓過的 key，確保真的是冷啟（重跑時自動換 key）
+sf_city, sf_days = None, None
+for cand_city, cand_days in (("Taoyuan", 6), ("Yilan", 3), ("Chiayi", 7), ("Taitung", 5), ("Hualien", 2)):
+    if log_fetch_count(f"cities={cand_city} days={cand_days}") == 0:
+        sf_city, sf_days = cand_city, cand_days
+        break
+assert sf_city, "找不到冷啟 key，請重啟服務後再跑"
+fetch_before = log_fetch_count(f"cities={sf_city} days={sf_days}")
 with ThreadPoolExecutor(max_workers=8) as pool:
-    single = list(pool.map(lambda _: hit({"city": "Hualien", "days": 2, "variant": "desktop"}), range(8)))
-after = log_fetch_count("cities=Hualien days=2")
+    single = list(pool.map(
+        lambda _: hit({"city": sf_city, "days": sf_days, "variant": "desktop"}), range(8)))
+after = log_fetch_count(f"cities={sf_city} days={sf_days}")
 check("E1 single-flight：8 個同時冷啟只打 1 次 API", "API 呼叫次數 = 1、全部 200",
-      {"codes": sorted({c for c, _ in single}), "fetches": after - fetch_before},
+      {"codes": sorted({c for c, _ in single}), "key": f"{sf_city}/{sf_days}", "fetches": after - fetch_before},
       all(c == 200 for c, _ in single) and (after - fetch_before) == 1)
 
 jobs = [{"city": "Taipei", "days": 3, "variant": "desktop"}] * 10 + [

@@ -1,0 +1,64 @@
+[
+  {
+    "item": "M1 首次斷網：一次請求內重試 3 次（2 次退避）",
+    "expectation": "CONNECT 增加 3、state=error",
+    "observed": {
+      "code": 200,
+      "delta": 3,
+      "elapsed": 1.53,
+      "state": "error",
+      "detail": "無法連線至氣象服務（Open-Meteo），請確認網路狀態。目前沒有任何可顯示的快取資料。"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "M2 冷卻期內重複請求：0 次上游呼叫",
+    "expectation": "CONNECT 不變、狀態列寫『秒後才會再嘗試』",
+    "observed": {
+      "delta": 0,
+      "elapsed": 0.01,
+      "state": "error",
+      "detail": "無法連線至氣象服務（Open-Meteo），請確認網路狀態（7 秒後才會再嘗試）。目前沒有任何可顯示的快取資料。"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "M3 手動 refresh 仍受冷卻限制（0 次上游）",
+    "expectation": "CONNECT 不變",
+    "observed": {
+      "delta": 0,
+      "detail": "無法連線至氣象服務（Open-Meteo），請確認網路狀態（7 秒後才會再嘗試）。目前沒有任何可顯示的快取資料。"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "M4 冷卻按 key 隔離：其他城市照常抓取",
+    "expectation": "CONNECT +1、state=fresh",
+    "observed": {
+      "delta": 1,
+      "state": "fresh",
+      "detail": "剛剛向 Open-Meteo 取得資料，10 分鐘內重複瀏覽不會再呼叫 API。"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "M5 冷卻未結束即使上游已恢復也不重試",
+    "expectation": "CONNECT 不變",
+    "observed": {
+      "delta": 0,
+      "state": "error",
+      "detail": "無法連線至氣象服務（Open-Meteo），請確認網路狀態（5 秒後才會再嘗試）。目前沒有任何可顯示的快取資料。"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "M6 冷卻結束後恢復抓取",
+    "expectation": "CONNECT +1、state=fresh",
+    "observed": {
+      "delta": 1,
+      "state": "fresh",
+      "detail": "剛剛向 Open-Meteo 取得資料，10 分鐘內重複瀏覽不會再呼叫 API。"
+    },
+    "verdict": "PASS"
+  }
+]

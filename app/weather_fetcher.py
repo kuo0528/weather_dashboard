@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from dataclasses import dataclass
 from typing import Sequence
@@ -90,14 +91,14 @@ VARIANT_STYLES = {
         "line_width": 2.0,
     },
     "mobile": {
-        # 手機版不用 CSS 縮放大圖，而是直接輸出約 375 CSS px 寬的高密度小圖，
-        # 讓字級在手機上仍可讀（741×646 實體像素，顯示寬度約 375）。
-        "figsize": (3.9, 3.4),
-        "dpi": 190,
-        "title_size": 13,
-        "axis_size": 11,
-        "tick_size": 10,
-        "annot_size": 9,
+        # 手機版不用 CSS 縮放大圖，而是輸出接近實際顯示寬度（約 345 CSS px）的高密度小圖：
+        # 600 實體像素 ÷ 345 顯示像素 ≈ 1.74x，字級換算後約 12–18 CSS px 才看得清。
+        "figsize": (3.75, 3.35),
+        "dpi": 160,
+        "title_size": 14,
+        "axis_size": 12,
+        "tick_size": 11,
+        "annot_size": 10,
         "marker_size": 5,
         "line_width": 1.8,
     },
@@ -329,9 +330,15 @@ def _day_labels(df: pd.DataFrame) -> list[str]:
     return [format_day(value) for value in df["Date"]]
 
 
-def build_title(series: Sequence[CitySeries], days: int) -> str:
+def build_title(series: Sequence[CitySeries], days: int, *, compact: bool = False) -> str:
+    """圖表標題；compact 供手機版使用，避免窄畫布上標題被裁切。"""
     if len(series) > 1:
+        if compact:
+            names = [re.sub(r"[市縣]$", "", item.name_tw) for item in series]
+            return f"{' vs '.join(names)} {days} 日對比"
         return f"{' vs '.join(item.name_tw for item in series)} {days} {TITLE_SUFFIX_MULTI}"
+    if compact:
+        return f"{series[0].name_tw} {days} 日預報"
     return f"{series[0].name_tw} {days} {TITLE_SUFFIX_SINGLE}"
 
 
@@ -362,6 +369,7 @@ def plot_temperature_trend(
     try:
         labels = _day_labels(usable[0].df)
         positions = list(range(len(labels)))
+        annotations: list[dict] = []
 
         for city_index, item in enumerate(usable):
             df = item.df
@@ -389,8 +397,8 @@ def plot_temperature_trend(
                     markersize=style["marker_size"],
                     label=LABEL_MIN,
                 )
-                _annotate_all(ax, x_values, highs, style["annot_size"], offset=10)
-                _annotate_all(ax, x_values, lows, style["annot_size"], offset=-15)
+                annotations += _all_specs(x_values, highs, prefer="above")
+                annotations += _all_specs(x_values, lows, prefer="below")
                 continue
 
             # 各市極值標註用遞增位移錯開，避免多市同一天數值接近時疊字
@@ -416,42 +424,52 @@ def plot_temperature_trend(
                     markersize=style["marker_size"] - 1,
                     label=f"{item.name_tw} {LABEL_MIN}",
                 )
-                _annotate_extreme(
-                    ax,
-                    x_values,
-                    lows,
-                    color,
-                    style["annot_size"],
-                    highest=False,
-                    offset=-15 - stagger,
-                    skip=dense,
-                )
-            _annotate_extreme(
-                ax, x_values, highs, color, style["annot_size"], highest=True, offset=11 + stagger
+                if not dense:
+                    annotations += _extreme_specs(
+                        x_values, lows, prefer="below", color=color, extra=stagger
+                    )
+            annotations += _extreme_specs(
+                x_values, highs, prefer="above", color=color, extra=stagger, bold=True
             )
 
         ax.set_xticks(positions)
         ax.set_xticklabels(labels, fontsize=style["tick_size"])
         ax.set_xlabel(LABEL_X, fontsize=style["axis_size"])
         ax.set_ylabel(LABEL_Y, fontsize=style["axis_size"])
-        ax.set_title(title or build_title(usable, days), fontsize=style["title_size"], pad=14)
+        ax.set_title(
+            title or build_title(usable, days, compact=variant == "mobile"),
+            fontsize=style["title_size"] - (2 if variant == "mobile" and multi else 0),
+            pad=14,
+        )
         ax.grid(True, linestyle="--", alpha=0.5)
         ax.set_axisbelow(True)
-        ax.margins(x=0.06, y=0.20 if dense else 0.28)
+        ax.margins(x=0.06, y=0.30 if dense else 0.28)
 
-        if multi and dense:
-            # 最擁擠情境（手機 + 3 市 + 雙線）把圖例移到整張圖下方，
-            # 用手動邊界而非 tight_layout，避免圖例壓到刻度與軸標題
-            handles, legend_labels = ax.get_legend_handles_labels()
-            fig.subplots_adjust(left=0.14, right=0.98, top=0.84, bottom=0.32)
+        # 先確定版面（手機版圖例在圖外，需先讓出下方空間），再畫標註，
+        # 這樣標註才能用正確的繪圖區高度判斷上下與位移，不會超出邊界被裁切。
+        legend_handles, legend_labels = ax.get_legend_handles_labels()
+        if variant == "mobile":
+            columns = 2 if len(legend_labels) > 3 else len(legend_labels)
+            rows = -(-len(legend_labels) // columns)
+            fig.subplots_adjust(left=0.17, right=0.97, top=0.86, bottom=0.16 + rows * 0.085)
+        else:
+            fig.tight_layout()
+
+        for spec in annotations:
+            _draw_annotation(ax, spec, style["annot_size"], total=len(positions))
+
+        if variant == "mobile":
+            # 手機版圖例一律放圖外下方：圖内空間不足以同時容納折線、標註與圖例
             fig.legend(
-                handles,
+                legend_handles,
                 legend_labels,
                 loc="lower center",
-                ncol=3,
+                ncol=columns,
                 fontsize=style["tick_size"] - 2,
                 frameon=False,
                 bbox_to_anchor=(0.5, 0.0),
+                handletextpad=0.6,
+                columnspacing=1.2,
             )
         elif multi:
             ax.legend(
@@ -463,10 +481,8 @@ def plot_temperature_trend(
                 loc="best",
                 borderaxespad=0.3,
             )
-            fig.tight_layout()
         else:
             ax.legend(fontsize=style["tick_size"], framealpha=0.9, loc="best")
-            fig.tight_layout()
         directory = os.path.dirname(filename)
         if directory:
             os.makedirs(directory, exist_ok=True)
@@ -477,6 +493,69 @@ def plot_temperature_trend(
     return filename
 
 
+def _all_specs(x_values, values, *, prefer: str) -> list[dict]:
+    return [
+        {"x": x_values[index], "value": value, "color": None, "bold": False, "prefer": prefer, "extra": 0}
+        for index, value in enumerate(values)
+        if not pd.isna(value)
+    ]
+
+
+def _extreme_specs(
+    x_values, values, *, prefer: str, color: str, extra: int = 0, bold: bool = False
+) -> list[dict]:
+    candidates = [(index, value) for index, value in enumerate(values) if not pd.isna(value)]
+    if not candidates:
+        return []
+    index, value = (max if prefer == "above" else min)(candidates, key=lambda pair: pair[1])
+    return [
+        {
+            "x": x_values[index],
+            "value": value,
+            "color": color,
+            "bold": bold,
+            "prefer": prefer,
+            "extra": extra,
+        }
+    ]
+
+
+def _draw_annotation(ax, spec: dict, size: float, *, total: int) -> None:
+    """依實際可用的繪圖區空間決定標註上下方與位移，確保不會被裁切。"""
+    low, high = ax.get_ylim()
+    span = (high - low) or 1.0
+    axes_points = ax.get_window_extent().height / ax.figure.dpi * 72
+    space_above = (high - spec["value"]) / span * axes_points
+    space_below = (spec["value"] - low) / span * axes_points
+    text_height = size + 3
+    prefer_above = spec["prefer"] == "above"
+
+    if prefer_above:
+        above = space_above - text_height >= 4
+    else:
+        above = space_below - text_height < 4
+    space = space_above if above else space_below
+    desired = (9 if above else 15) + spec["extra"]
+    offset = min(desired, max(2.0, space - text_height))
+
+    align, shift = _edge_alignment(int(spec["x"]), total)
+    ax.annotate(
+        f"{spec['value']:.1f}°C",
+        (spec["x"], spec["value"]),
+        textcoords="offset points",
+        xytext=(shift, offset if above else -offset),
+        ha=align,
+        va="bottom" if above else "top",
+        fontsize=size,
+        color=spec["color"] or "#1f2933",
+        fontweight="bold" if spec["bold"] else "normal",
+        clip_on=True,
+        annotation_clip=True,
+        bbox={"boxstyle": "round,pad=0.16", "facecolor": "white", "edgecolor": "none", "alpha": 0.72},
+        zorder=5,
+    )
+
+
 def _edge_alignment(index: int, total: int) -> tuple[str, int]:
     """端點標註改為靠內對齊，避免文字超出繪圖區被裁切。"""
     if index <= 0:
@@ -484,43 +563,6 @@ def _edge_alignment(index: int, total: int) -> tuple[str, int]:
     if index >= total - 1:
         return "right", -8
     return "center", 0
-
-
-def _annotate_all(ax, x_values, values, size, *, offset: int) -> None:
-    for index, value in enumerate(values):
-        if pd.isna(value):
-            continue
-        align, shift = _edge_alignment(index, len(values))
-        ax.annotate(
-            f"{value:.1f}°C",
-            (x_values[index], value),
-            textcoords="offset points",
-            xytext=(shift, offset),
-            ha=align,
-            fontsize=size,
-        )
-
-
-def _annotate_extreme(
-    ax, x_values, values, color, size, *, highest: bool, offset: int, skip: bool = False
-) -> None:
-    if skip:
-        return
-    candidates = [(index, value) for index, value in enumerate(values) if not pd.isna(value)]
-    if not candidates:
-        return
-    index, value = (max if highest else min)(candidates, key=lambda pair: pair[1])
-    align, shift = _edge_alignment(index, len(values))
-    ax.annotate(
-        f"{value:.1f}°C",
-        (x_values[index], value),
-        textcoords="offset points",
-        xytext=(shift, offset),
-        ha=align,
-        fontsize=size,
-        color=color,
-        fontweight="bold" if highest else "normal",
-    )
 
 
 if __name__ == "__main__":  # 直接執行時的範例（維持可跑）

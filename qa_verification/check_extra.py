@@ -123,9 +123,10 @@ check("K6 其中一市 API 失敗：其餘照常出圖且 HTTP 200",
       "200、單市線圖、missing 顯示高雄失敗",
       {"code": resp.status_code, "img": m["img"], "missing": m["missing"], "chips": m["chips"]},
       resp.status_code == 200 and m["img"] and any("高雄市" in x for x in m["missing"]))
-check("K7 部分失敗時 alt 文字仍列出失敗城市（一致性觀察）",
-      "alt 含兩市、但圖只有台北 → 文案與圖不一致",
-      {"alt": m["alt"]}, m["alt"] is not None and "高雄市" in (m["alt"] or ""))
+check("K7 部分失敗時 alt 只含實際出圖城市",
+      "alt 含台北市、不含高雄市",
+      {"alt": m["alt"]},
+      m["alt"] is not None and "台北市" in m["alt"] and "高雄市" not in m["alt"])
 
 resp2 = client.get("/?city=Taipei&city=Kaohsiung&days=3")
 m2 = meta(resp2.get_data(as_text=True))
