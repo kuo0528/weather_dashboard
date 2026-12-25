@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>台灣氣溫預報 Dashboard</title>
+    <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary-color: #0072B2;
+            --primary-dark: #005483;
+            --bg-color: #f0f2f5;
+            --card-bg: #ffffff;
+            --text-color: #1f2933;
+            --muted-color: #5c6772;
+            --border-color: #dfe3e8;
+            --ok: #1b7f4f;
+            --warn: #8a5a00;
+            --danger: #b3261e;
+        }
+
+        body {
+            font-family: 'Noto Sans CJK TC', 'Microsoft JhengHei', 'PingFang TC', 'Segoe UI', Tahoma, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px 16px 32px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            line-height: 1.55;
+        }
+
+        .wrap {
+            width: 100%;
+            max-width: 1040px;
+        }
+
+        .header {
+            margin-bottom: 16px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 1.6rem;
+            margin: 0 0 4px;
+        }
+
+        .header p {
+            margin: 0;
+            color: var(--muted-color);
+            font-size: 0.9rem;
+        }
+
+        /* 控制列 */
+        .controls {
+            background: var(--card-bg);
+            padding: 16px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+            margin-bottom: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .controls fieldset {
+            border: 0;
+            margin: 0;
+            padding: 0;
+            min-width: 0;
+        }
+
+        .controls legend,
+        .form-group label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--muted-color);
+            margin-bottom: 6px;
+            padding: 0;
+        }
+
+        .city-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        .city-option {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-height: 44px;
+            padding: 4px 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 0.95rem;
+            cursor: pointer;
+            background: #fbfcfd;
+        }
+
+        .city-option input {
+            width: 18px;
+            height: 18px;
+            margin: 0;
+            accent-color: var(--primary-color);
+        }
+
+        .city-option:has(input:checked) {
+            border-color: var(--primary-color);
+            background: #e8f2fa;
+            font-weight: 600;
+        }
+
+        .form-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: flex-end;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        select,
+        input[type="number"] {
+            min-height: 44px;
+            padding: 8px 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 1rem;
+            font-family: inherit;
+            background: #fff;
+            color: inherit;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
+            background-color: var(--primary-color);
+            color: #fff;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            font-family: inherit;
+            font-size: 1rem;
+            text-decoration: none;
+            cursor: pointer;
+        }
+
+        .btn:hover {
+            background-color: var(--primary-dark);
+        }
+
+        .btn--ghost {
+            background-color: #fff;
+            color: var(--primary-color);
+            border: 1px solid var(--primary-color);
+        }
+
+        .btn--ghost:hover {
+            background-color: #e8f2fa;
+        }
+
+        /* 參數提示 */
+        .notices {
+            list-style: none;
+            margin: 0 0 16px;
+            padding: 12px 14px;
+            border-radius: 10px;
+            background: #fff8e6;
+            border: 1px solid #f0d48a;
+            color: #6b4b00;
+            font-size: 0.9rem;
+        }
+
+        .notices li + li {
+            margin-top: 4px;
+        }
+
+        /* 狀態列：狀態用文字標籤表達，不只靠顏色 */
+        .status {
+            background: var(--card-bg);
+            border-radius: 12px;
+            border-left: 6px solid var(--primary-color);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+            padding: 14px 16px;
+            margin-bottom: 16px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 14px;
+        }
+
+        .status--cached {
+            border-left-color: #4a6fa5;
+        }
+
+        .status--stale {
+            border-left-color: var(--warn);
+        }
+
+        .status--error {
+            border-left-color: var(--danger);
+        }
+
+        .status__badge {
+            font-weight: 700;
+            padding: 2px 10px;
+            border-radius: 999px;
+            background: #e8f2fa;
+            color: var(--primary-dark);
+            font-size: 0.9rem;
+        }
+
+        .status--stale .status__badge {
+            background: #fdf1d8;
+            color: var(--warn);
+        }
+
+        .status--error .status__badge {
+            background: #fbe9e7;
+            color: var(--danger);
+        }
+
+        .status__item {
+            color: var(--muted-color);
+            font-size: 0.9rem;
+        }
+
+        .status__detail {
+            flex: 1 1 100%;
+            margin: 0;
+            font-size: 0.9rem;
+            color: var(--muted-color);
+        }
+
+        .status__missing {
+            flex: 1 1 100%;
+            margin: 0;
+            padding-left: 18px;
+            font-size: 0.88rem;
+            color: var(--warn);
+        }
+
+        /* 摘要卡（v1.5） */
+        .card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            padding: 18px;
+            margin-bottom: 16px;
+        }
+
+        .card h2 {
+            margin: 0 0 10px;
+            font-size: 1.05rem;
+        }
+
+        .summary__temps {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .summary__city {
+            flex: 1 1 160px;
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 10px 12px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            gap: 6px 10px;
+        }
+
+        .summary__name {
+            font-weight: 700;
+        }
+
+        .summary__max {
+            color: #c0392b;
+            font-weight: 600;
+        }
+
+        .summary__min {
+            color: #1b6f9c;
+            font-weight: 600;
+        }
+
+        .summary__trend {
+            margin: 12px 0 0;
+            font-size: 0.92rem;
+            color: var(--muted-color);
+        }
+
+        /* 洞察膠囊（v1.4） */
+        .insights {
+            list-style: none;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 0 0 16px;
+            padding: 0;
+        }
+
+        .chip {
+            background: #fff;
+            border: 1px solid var(--border-color);
+            border-radius: 999px;
+            padding: 8px 14px;
+            font-size: 0.9rem;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+        }
+
+        .chip__label {
+            display: inline-block;
+            margin-right: 6px;
+            padding: 0 8px;
+            border-radius: 999px;
+            background: #e8f2fa;
+            color: var(--primary-dark);
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+
+        .comparison {
+            margin: 0 0 16px;
+            padding: 12px 14px;
+            border-radius: 10px;
+            background: #eef6fb;
+            border: 1px solid #cfe3f1;
+            font-size: 0.95rem;
+            font-weight: 600;
+        }
+
+        .chart-card {
+            text-align: center;
+        }
+
+        .chart-card img {
+            display: block;
+            max-width: 100%;
+            height: auto;
+            margin: 0 auto;
+            border-radius: 8px;
+        }
+
+        .chart-placeholder {
+            padding: 24px 12px;
+            border: 1px dashed var(--border-color);
+            border-radius: 10px;
+            color: var(--muted-color);
+        }
+
+        .chart-placeholder p {
+            margin: 0 0 12px;
+        }
+
+        .error {
+            background: #fbe9e7;
+            border: 1px solid #f3c2bb;
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .error h2 {
+            margin: 0 0 6px;
+            font-size: 1.05rem;
+            color: var(--danger);
+        }
+
+        .error p {
+            margin: 0 0 12px;
+            color: #7f231c;
+            font-size: 0.92rem;
+            word-break: break-word;
+        }
+
+        .footer {
+            margin-top: 8px;
+            color: var(--muted-color);
+            font-size: 0.85rem;
+            text-align: center;
+        }
+
+        /* 行動端：< 768px 控制列縱向堆疊並 sticky 置頂，圖片滿寬 */
+        @media (max-width: 767px) {
+            body {
+                padding: 10px 10px 24px;
+            }
+
+            .header h1 {
+                font-size: 1.25rem;
+            }
+
+            .controls {
+                position: sticky;
+                top: 0;
+                z-index: 20;
+                padding: 12px;
+                gap: 10px;
+                border-radius: 0 0 12px 12px;
+                box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+            }
+
+            .city-grid {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                max-height: 100px;
+                overflow-y: auto;
+                padding-right: 2px;
+            }
+
+            .city-option {
+                font-size: 0.88rem;
+                padding: 4px 6px;
+            }
+
+            .form-row {
+                gap: 8px;
+            }
+
+            .form-row .form-group {
+                flex: 1 1 30%;
+            }
+
+            .form-row select,
+            .form-row input[type="number"] {
+                font-size: 0.9rem;
+                padding: 8px 6px;
+            }
+
+            .controls .btn {
+                width: 100%;
+            }
+
+            .card {
+                padding: 12px;
+            }
+
+            .summary__city {
+                flex: 1 1 100%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <main class="wrap" data-city="{{ selected_cities | join(',') }}" data-days="{{ selected_days }}"
+        data-mode="{{ mode }}" data-variant="{{ variant }}" data-status="{{ status.state }}">
+
+        <div class="header">
+            <h1>台灣各縣市氣溫預報 Dashboard</h1>
+            <p>查詢即出圖・唯讀・免登入（資料來源 Open-Meteo）</p>
+        </div>
+
+        {% if notices %}
+        <ul class="notices" role="status">
+            {% for notice in notices %}
+            <li>{{ notice }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        <form class="controls" action="/" method="get">
+            <fieldset>
+                <legend>選擇縣市（最多 3 個，可疊圖比較）</legend>
+                <div class="city-grid">
+                    {% for key, info in cities.items() %}
+                    <label class="city-option">
+                        <input type="checkbox" name="city" value="{{ key }}" {% if key in selected_cities %}checked{% endif %}>
+                        <span>{{ info.name_tw }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="days">預報天數（1–7）</label>
+                    <input type="number" name="days" id="days" value="{{ selected_days }}" min="1" max="7"
+                        inputmode="numeric">
+                </div>
+                <div class="form-group">
+                    <label for="mode">比較模式</label>
+                    <select name="mode" id="mode">
+                        <option value="max" {% if mode=='max' %}selected{% endif %}>只看最高溫</option>
+                        <option value="both" {% if mode=='both' %}selected{% endif %}>最高＋最低溫</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="variant">圖表版面</label>
+                    <select name="variant" id="variant">
+                        <option value="auto" {% if variant=='auto' %}selected{% endif %}>自動</option>
+                        <option value="desktop" {% if variant=='desktop' %}selected{% endif %}>桌機</option>
+                        <option value="mobile" {% if variant=='mobile' %}selected{% endif %}>手機</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn">更新顯示</button>
+            </div>
+        </form>
+
+        <section class="status status--{{ status.state }}" aria-live="polite">
+            <span class="status__badge">{{ status.label }}</span>
+            {% if status.fetched_at %}
+            <span class="status__item">資料時間 {{ status.fetched_at }}（{{ status.timezone }}）</span>
+            {% endif %}
+            {% if status.state in ('fresh', 'cached') %}
+            <span class="status__item">快取有效期 {{ status.ttl_minutes }} 分鐘</span>
+            {% endif %}
+            <p class="status__detail">{{ status.detail }}</p>
+            {% if missing %}
+            <ul class="status__missing">
+                {% for key, reason in missing.items() %}
+                <li>{{ cities[key].name_tw }}：{{ reason }}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+            {% if status.state != 'error' %}
+            <a class="btn btn--ghost" href="{{ retry_url }}">立即更新</a>
+            {% endif %}
+        </section>
+
+        {% if status.state == 'error' %}
+        <section class="error" role="alert">
+            <h2>資料取得失敗</h2>
+            <p>{{ status.error }}</p>
+            <a class="btn" href="{{ retry_url }}">重新嘗試</a>
+        </section>
+        {% endif %}
+
+        {% if summary %}
+        <section class="card summary">
+            <h2>今日摘要{% if summary.day %}（{{ summary.day }}）{% endif %}</h2>
+            <div class="summary__temps">
+                {% for row in summary.rows %}
+                <div class="summary__city">
+                    <span class="summary__name">{{ row.name }}</span>
+                    <span class="summary__max">高 {{ row.max }}</span>
+                    <span class="summary__min">低 {{ row.min }}</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% if summary.trend %}
+            <p class="summary__trend">一週走向：{{ summary.trend }}</p>
+            {% endif %}
+        </section>
+        {% endif %}
+
+        {% if insights %}
+        <ul class="insights">
+            {% for item in insights %}
+            <li class="chip" data-key="{{ item.key }}"><span class="chip__label">{{ item.label }}</span>{{ item.text }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        {% if images or status.state != 'error' %}
+        <section class="card chart-card">
+            {% if images %}
+            <picture>
+                {% if images.mobile and images.desktop %}
+                <source media="(max-width: 767px)"
+                    srcset="{{ url_for('static', filename=images.mobile.filename) }}?v={{ images.mobile.stamp }}">
+                {% endif %}
+                {% set primary = images.desktop or images.mobile %}
+                <img src="{{ url_for('static', filename=primary.filename) }}?v={{ primary.stamp }}"
+                    alt="{{ alt_text }}">
+            </picture>
+            {% else %}
+            <div class="chart-placeholder">
+                <p>目前沒有可顯示的圖表（{{ status.error or '資料尚未就緒' }}）。</p>
+                <a class="btn" href="{{ retry_url }}">重新取得資料</a>
+            </div>
+            {% endif %}
+        </section>
+        {% endif %}
+
+        {% if comparison %}
+        <p class="comparison" data-key="comparison">{{ comparison.text }}</p>
+        {% endif %}
+
+        <div class="footer">
+            資料來源：Open-Meteo API（時區 {{ status.timezone }}）| 頁面產生時間：{{ server_time }}
+        </div>
+    </main>
+</body>
+
+</html>

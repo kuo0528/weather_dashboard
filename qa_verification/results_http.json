@@ -1,0 +1,344 @@
+[
+  {
+    "item": "A1 首頁 200 且狀態列/表單齊全",
+    "expectation": "200 + data-* + 狀態徽章",
+    "observed": {
+      "code": 200,
+      "meta": {
+        "city": "Taipei",
+        "days": "5",
+        "mode": "both",
+        "variant": "auto",
+        "status": "fresh"
+      }
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "A2 圖片可下載且為 PNG",
+    "expectation": "200 + image/png + 檔案存在",
+    "observed": {
+      "code": 200,
+      "ctype": "image/png",
+      "bytes": 53902
+    },
+    "verdict": "PASS",
+    "evidence": "/static/forecast_Taipei_5d_both_desktop.png?v=1798208258961"
+  },
+  {
+    "item": "A3 圖片檔名帶 city/days/mode/variant",
+    "expectation": "forecast_Taipei_5d_both_desktop.png",
+    "observed": "forecast_Taipei_5d_both_desktop.png",
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B1 days=abc",
+    "expectation": "200、回退 5 天、提示非整數",
+    "observed": {
+      "code": 200,
+      "days": "5",
+      "notices": [
+        "天數「abc」不是有效整數，已改用預設 5 天。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B2 days=0",
+    "expectation": "200、夾到 1 天、提示調整",
+    "observed": {
+      "code": 200,
+      "days": "1",
+      "notices": [
+        "天數僅支援 1–7 天，已調整為 1 天。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B3 days=99",
+    "expectation": "200、夾到 7 天、提示調整",
+    "observed": {
+      "code": 200,
+      "days": "7",
+      "notices": [
+        "天數僅支援 1–7 天，已調整為 7 天。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B4 days=3.5",
+    "expectation": "200、回退 5 天、提示非整數（不得當 3）",
+    "observed": {
+      "code": 200,
+      "days": "5",
+      "notices": [
+        "天數「3.5」不是有效整數，已改用預設 5 天。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B5 days=-3",
+    "expectation": "200、夾到 1 天",
+    "observed": {
+      "code": 200,
+      "days": "1",
+      "notices": [
+        "天數僅支援 1–7 天，已調整為 1 天。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B6 days=（空字串）",
+    "expectation": "200、回退 5 天且不報錯",
+    "observed": {
+      "code": 200,
+      "days": "5"
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B7 days=1_0（Python int 允許底線）",
+    "expectation": "應視為非法輸入並回退預設 5",
+    "observed": {
+      "code": 200,
+      "days": "7",
+      "notices": [
+        "天數僅支援 1–7 天，已調整為 7 天。"
+      ]
+    },
+    "verdict": "FAIL",
+    "evidence": "若顯示 7 天代表 '1_0' 被 int() 解析為 10 再夾到 7"
+  },
+  {
+    "item": "B8 city=Nowhere",
+    "expectation": "200、回退台北、選單選中台北、提示無效",
+    "observed": {
+      "code": 200,
+      "city": "Taipei",
+      "notices": [
+        "縣市參數無效（Nowhere），已顯示 台北市。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B9 4 個縣市（超上限）",
+    "expectation": "200、只保留 3 市、畫面提示",
+    "observed": {
+      "code": 200,
+      "city": "Taipei,Tainan,Kaohsiung",
+      "notices": [
+        "最多同時比較 3 個縣市，已保留 台北市、台南市、高雄市，忽略 花蓮縣。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B10 重複縣市",
+    "expectation": "200、去重為單市",
+    "observed": {
+      "code": 200,
+      "city": "Taipei",
+      "status": "cached"
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B11 未知 mode/variant",
+    "expectation": "200、回退預設並提示",
+    "observed": {
+      "code": 200,
+      "mode": "both",
+      "variant": "auto",
+      "notices": [
+        "未知比較模式「nonsense」，已改用預設模式。",
+        "未知版面「nonsense」，已改用自動版面。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "B12 city=（空值）",
+    "expectation": "200、回退台北並提示未選擇",
+    "observed": {
+      "code": 200,
+      "city": "Taipei",
+      "notices": [
+        "未選擇任何縣市，已顯示 台北市。"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "C1 15 分鐘內重複載入命中快取",
+    "expectation": "state=cached、不新增 API 呼叫、快速回應",
+    "observed": {
+      "state": "cached",
+      "badge": "快取命中（有效期內）",
+      "elapsed_s": 0.01,
+      "fetch_log_before": 1,
+      "fetch_log_after": 1
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "C2 refresh=1 立即更新",
+    "expectation": "state=fresh、API 計數 +1、資料時間更新",
+    "observed": {
+      "state": "fresh",
+      "badge": "最新抓取",
+      "fetch_log": 2,
+      "fetched_at": "2026-12-25 22:17"
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "C3 不同 (city,days) 快取隔離",
+    "expectation": "高雄 3 天圖檔名與台北不同、狀態為 fresh",
+    "observed": {
+      "status": "fresh",
+      "img": "/static/forecast_Kaohsiung_3d_both_desktop.png?v=1798208274615"
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "D1 單市一週洞察與 API 原始資料一致",
+    "expectation": "最熱/最冷日期與溫度符合獨立計算",
+    "observed": {
+      "chips": [
+        [
+          "hottest",
+          "12/29 最熱，高溫 24.3°C"
+        ],
+        [
+          "coldest",
+          "12/26 最冷，高溫 12.6°C"
+        ],
+        [
+          "diurnal",
+          "12/28 日夜溫差最大 12.6°C（21.0 / 8.4）"
+        ],
+        [
+          "next_day",
+          "12/26 較 12/25 降 8.0°C"
+        ]
+      ],
+      "expected": {
+        "hottest": [
+          "12/29",
+          24.3
+        ],
+        "coldest": [
+          "12/26",
+          12.6
+        ]
+      }
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "D2 2 市疊圖 + 南北溫差結論",
+    "expectation": "結論句含最大單日高溫差 7.5°C（12/25）",
+    "observed": {
+      "comparison": "本週最大單日高溫差 7.5°C（12/25 高雄市 28.1°C / 台北市 20.6°C）",
+      "expected_diff": 7.5,
+      "expected_day": "12/25",
+      "status": "fresh",
+      "img": "/static/forecast_Taipei-Kaohsiung_5d_max_desktop.png?v=1798208280397"
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "D3 3 市疊圖",
+    "expectation": "200、圖例含 3 市（檔名排序正規化）、有比較結論",
+    "observed": {
+      "status": "fresh",
+      "img": "/static/forecast_Taipei-Taichung-Kaohsiung_5d_max_desktop.png?v=1798208287351",
+      "comparison": "本週最大單日高溫差 7.5°C（12/25 高雄市 28.1°C / 台北市 20.6°C）"
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "E1 single-flight：8 個同時冷啟只打 1 次 API",
+    "expectation": "API 呼叫次數 = 1、全部 200",
+    "observed": {
+      "codes": [
+        200
+      ],
+      "fetches": 1
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "E2 交錯併發：圖片路徑不互踩",
+    "expectation": "兩組圖片路徑各自唯一且不同",
+    "observed": {
+      "codes": [
+        200
+      ],
+      "taipei": [
+        "/static/forecast_Taipei_3d_both_desktop.png?v=1798208266158"
+      ],
+      "kaohsiung": [
+        "/static/forecast_Kaohsiung_7d_both_desktop.png?v=1798208291723"
+      ]
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "E3 併發產生的 Taipei PNG 內容與獨立重繪一致（標題/線條未錯配）",
+    "expectation": "md5 相同",
+    "observed": {
+      "ref": "ref_Taipei_3.png",
+      "src": "/static/forecast_Taipei_3d_both_desktop.png?v=1798208266158",
+      "md5_equal": true
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "E3 併發產生的 Kaohsiung PNG 內容與獨立重繪一致（標題/線條未錯配）",
+    "expectation": "md5 相同",
+    "observed": {
+      "ref": "ref_Kaohsiung_7.png",
+      "src": "/static/forecast_Kaohsiung_7d_both_desktop.png?v=1798208291723",
+      "md5_equal": true
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  },
+  {
+    "item": "F1 連續 20 組不同查詢後 PNG 數量 ≤ 清理上限（預設 64）",
+    "expectation": "PNG 數 ≤ 64 且檔案都存在",
+    "observed": {
+      "png_count": 56
+    },
+    "verdict": "PASS",
+    "evidence": ""
+  }
+]

@@ -1,0 +1,78 @@
+[
+  {
+    "item": "G1 正常抓取（代理放行）",
+    "expectation": "200 + fresh + 有圖",
+    "observed": {
+      "code": 200,
+      "state": "fresh",
+      "badge": "最新抓取",
+      "img": "/static/forecast_Taitung_3d_both_desktop.png?v=1798208560731",
+      "elapsed": 1.81
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "G2 TTL 過期後自動重新抓取",
+    "expectation": "state=fresh、重新打 API、圖檔 stamp 更新",
+    "observed": {
+      "state": "fresh",
+      "stamp_before": "/static/forecast_Taitung_3d_both_desktop.png?v=1798208560731",
+      "stamp_after": "/static/forecast_Taitung_3d_both_desktop.png?v=1798208566491",
+      "fetches": 2,
+      "elapsed": 2.74
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "G3 過期 + API 失敗：降級顯示舊圖",
+    "expectation": "200、state=stale、舊圖仍在、明寫非最新與資料時間",
+    "observed": {
+      "code": 200,
+      "state": "stale",
+      "badge": "非最新資料",
+      "detail": "暫時無法更新（無法連線至氣象服務（Open-Meteo），請確認網路狀態）。以下為 2026-12-25 22:22 取得的舊資料，非最新。",
+      "img": "/static/forecast_Taitung_3d_both_desktop.png?v=1798208566491",
+      "elapsed": 1.52
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "G4 降級時有重試入口",
+    "expectation": "頁面含重新嘗試/立即更新連結",
+    "observed": {
+      "retry": true
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "G5 失敗重試節奏（2 次退避，約 1.5s 以上）",
+    "expectation": "elapsed ≥ 1.5s 代表真的重試 2 次",
+    "observed": {
+      "elapsed": 1.52
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "G6 無快取 + API 失敗：錯誤頁而非 500",
+    "expectation": "200、state=error、無 <img>、有錯誤區塊與重試",
+    "observed": {
+      "code": 200,
+      "state": "error",
+      "img": null,
+      "error_block": true,
+      "retry": true,
+      "detail": "無法連線至氣象服務（Open-Meteo），請確認網路狀態。目前沒有任何可顯示的快取資料。"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "G7 API 恢復後立即更新",
+    "expectation": "state=fresh、有圖、資料時間存在",
+    "observed": {
+      "state": "fresh",
+      "img": "/static/forecast_Yilan_2d_both_desktop.png?v=1798208574375",
+      "fetched": "2026-12-25 22:22"
+    },
+    "verdict": "PASS"
+  }
+]

@@ -1,0 +1,2962 @@
+diff --git a/README.md b/README.md
+index fee66fa..2f3dc36 100644
+--- a/README.md
++++ b/README.md
+@@ -1,42 +1,129 @@
+ # Taiwan Weather Dashboard 台灣各縣市氣溫預報儀表板
+ 
+-這是一個基於 Python Flask 的網頁應用程式，能夠串接 Open-Meteo API 獲取台灣各縣市未來 1-7 天的氣溫預報，並以動態折線圖呈現。
++以 Flask 封裝的台灣 12 縣市氣溫預報看板：向 Open-Meteo 免費 API（免 Key）取得逐日高低溫，
++用 Pandas 整理、Matplotlib 產生折線圖 PNG，單頁 GET 表單即可切換縣市與 1–7 天預報。
++定位不變：**查詢即出圖、唯讀、免登入、無 JS 也能用**。
+ 
+-## 功能特點
+-- **多縣市支援**：內建台灣 12 個主要縣市座標。
+-- **自定義天數**：可選擇顯示未來 1 至 7 天的氣溫。
+-- **動態視覺化**：使用 Matplotlib 產生精美的氣溫趨勢圖，並解決中文顯示問題。
+-- **自動化更新**：點擊網頁按鈕即可即時刷新最新氣象數據。
++## 功能特點（v1.1 – v1.5）
++
++- **多縣市支援**：內建台灣 12 個主要縣市座標，單選看單市趨勢。
++- **自訂天數**：1–7 天；非法值一律回退或夾回邊界並在頁面提示，不會 500。
++- **中文字型 fallback**：`Microsoft JhengHei` → `Noto Sans CJK TC/SC/JP` → `WenQuanYi` 等，
++  Linux 容器不再出現方框；圖表文案（標題、軸、圖例）全部中文化。
++- **請求硬化**：connect 3s / read 8s 分離 timeout；僅對 429、5xx、連線錯誤重試（上限 2 次、指數退避）；
++  錯誤分類成逾時／連線／HTTP／資料格式，回給頁面顯示。
++- **快取與狀態列**：資料快取 15 分鐘，狀態列區分「最新抓取／快取命中／非最新資料」，
++  並顯示資料時間、效期與失敗原因；`重新整理` 或「立即更新」按鈕可強制重抓。
++- **多市疊圖比較（2–3 市）**：預設台北 vs 高雄；顏色固定對應城市（色盲友善 + 不同 marker），
++  ≥2 市時只標各市極值，圖下方給一句「本週最大單日高溫差」結論。
++- **一週洞察**：最熱日、最冷日、單日最大日夜溫差、隔日升降溫（上限 4 句，純伺服器端渲染）。
++- **行動端**：< 768px 控制列縱向堆疊並 sticky、觸控目標 ≥ 44px；另備 375px 寬可讀的
++  `mobile` 圖表 variant（不靠 CSS 縮放），並在圖上方提供今日高／低溫摘要卡。
+ 
+ ## 安裝與執行
+ 
+-### 1. 複製專案
++### 1. 安裝依賴
++
+ ```bash
+-git clone <your-repo-url>
+-cd weather_dashboard
++python -m venv .venv && source .venv/bin/activate
++pip install -r requirements.txt
+ ```
+ 
+-### 2. 安裝依賴套件
+-建議使用虛擬環境。
++### 2. 安裝中文字型（Linux 必做）
++
++圖表中文（含 `°C`）需要系統字型，否則會顯示方框：
++
+ ```bash
+-pip install -r requirements.txt
++sudo apt-get install -y fonts-noto-cjk        # Debian/Ubuntu
++fc-list :lang=zh                              # 應可看到 Noto Sans CJK
+ ```
+ 
+-### 3. 啟動伺服器
++`fonts-noto-cjk` 是 `.ttc` 集合檔，matplotlib 只會註冊第一個 face（`Noto Sans CJK JP`），
++該 face 仍涵蓋繁體中文字形；若另裝 `Noto Sans TC` 等單一語系字型，會優先被採用。
++容器沒有 root 時，可把字型檔放到 `/usr/share/fonts` 或 `~/.fonts` 後執行 `fc-cache -f`。
++
++### 3. 啟動
++
++```bash
++python app.py                      # http://127.0.0.1:5000
++WEATHER_PORT=8080 python app.py    # 換埠
++WEATHER_DEBUG=1 python app.py      # 開發時開 debug（預設關閉）
++```
++
++可用環境變數：
++
++| 變數 | 預設 | 說明 |
++| --- | --- | --- |
++| `WEATHER_HOST` | `127.0.0.1` | 綁定位址 |
++| `WEATHER_PORT` / `PORT` | `5000` | 連接埠 |
++| `WEATHER_DEBUG` | 關 | `1/true/yes` 開啟 Flask debug |
++| `WEATHER_CACHE_TTL_SECONDS` | `900` | 資料快取 TTL（15 分鐘） |
++| `WEATHER_MAX_CACHED_IMAGES` | `64` | `static/` 內 PNG 保留上限（超過依 mtime 刪最舊） |
++
++## 快取與新鮮度契約
++
++- 快取鍵：資料為 `(city(ies), days)`，圖檔為 `(city(ies), days, mode, variant)`。
++  因此同一組縣市天數在 15 分鐘內重複瀏覽**不會**再呼叫 Open-Meteo，也不會重繪 PNG。
++- **TTL 選 15 分鐘的理由**：Open-Meteo 是數值模型預報，短時間內重複查詢不會有新資料；
++  TTL 太長會讓「預報」失去意義，太短則等於沒有快取。15 分鐘是保守起點，可用環境變數調整。
++- 狀態列三態：`最新抓取` / `快取命中（有效期內）` / `非最新資料`（過期且抓取失敗時顯示舊圖 + 明寫資料時間）。
++  若連舊資料都沒有，只顯示「資料取得失敗」與重試入口，不猜測、不顯示破圖。
++- **重啟服務即清空快取**（並刪除 `static/forecast_*.png`），首次載入會回到「全新抓取」，此為預期行為。
++- 快取為**單進程記憶體**：多 worker（gunicorn）下會各自不一致，升級路徑是改檔案快取或外部快取（Redis）。
++- 併發：同一 `(city(ies), days)` 的冷啟動請求會排隊（single-flight），避免一次湧入打出多次 API。
++
++## 多縣市比較
++
++- 最多 3 市，重複選擇自動去重，超過上限取前 3 並提示；縣市順序會正規化，
++  `[台北,高雄]` 與 `[高雄,台北]` 命中同一快取、同一張圖。
++- 預設模式：單市 `最高＋最低溫`、多市 `只看最高溫`（多市雙線可在表單切回）。
++- 顏色固定對應城市（不隨選擇順序改變），Okabe-Ito 色系 + 不同 marker 輔助色盲辨識。
++- ≥2 市時關閉逐日數值標註，只標各市極值；最擁擠的情境（手機 + 3 市 + 雙線）只標高溫極值、
++  圖例移到圖下方，確保 375px 可讀。
++- 圖下方輸出一句跨市結論（例：`本週最大單日高溫差 7.5°C（12/25 高雄市 28.1°C / 台北市 20.6°C）`），
++  與單市洞察條互斥，不會同時出現。
++
++## 行動端與 variant
++
++- `variant=auto`（預設）：同時產生 `desktop`（1000×600）與 `mobile`（約 741×646，高密度小圖）兩張 PNG，
++  由 `<picture>` + `media="(max-width: 767px)"` 依螢幕寬度挑選。
++- `variant=desktop|mobile`：明確指定單一 variant（可貼連結重現同一張圖、方便截圖比對）。
++- 不採用 UA 判斷，避免 URL 無法重現畫面。
++- 圖片 `alt` 文字包含縣市、天數與資料時間，關閉圖片載入時仍可讀。
++
++## 測試
++
+ ```bash
+-python app.py
++# 單元/路由測試：免網路、免啟動服務（monkeypatch 假 API）
++python -m pytest tests -q
++
++# 整合測試：需先啟動服務（預設 127.0.0.1:5000）
++python app.py &
++python -m pytest test_app.py -q
+ ```
+-啟動後在瀏覽器訪問 `http://127.0.0.1:5000`。
+ 
+-## 技術棧
+-- **Backend**: Python, Flask
+-- **Data**: Pandas, Requests
+-- **Visualization**: Matplotlib
+-- **API**: Open-Meteo
++- `tests/test_insights.py`：洞察文案（含 null、單日、全 null）。
++- `tests/test_comparison.py`：跨市差異計算。
++- `tests/test_weather_fetcher.py`：timeout / 重試 / 錯誤分類 / 繪圖輸出。
++- `tests/test_app_unit.py`：參數白名單、快取、降級、多市上限與去重、variant、清理策略、併發。
++- `test_app.py`：對執行中服務的整合測試（語意層斷言，不依賴 `selected` 字串位置）。
+ 
+ ## 專案結構
+-- `app.py`: Flask 網頁主程式
+-- `weather_fetcher.py`: 負責資料抓取與繪圖的邏輯模組
+-- `templates/`: HTML 模板
+-- `static/`: 靜態資源（存放生成的圖表）
+-- `requirements.txt`: 專案依賴清單
++
++```
++app.py                  Flask 入口：參數白名單、快取、狀態列、圖片清理
++weather_fetcher.py      資料層與繪圖層：timeout/重試/錯誤分類、字型 fallback、單市/多市繪圖
++insights.py             純函式：一週洞察與跨市差異（不碰 Flask/網路）
++templates/index.html    單模板頁面（響應式、無 JS 亦可操作）
++static/                 執行時產生的 PNG（forecast_{city}_{days}d_{mode}_{variant}.png）
++tests/                  pytest 單元/路由測試
++test_app.py             對執行中服務的整合測試
++```
++
++## 已知限制
++
++- 強依賴公網 `api.open-meteo.com`；無網路時僅能顯示既有快取（重啟後無快取可用）。
++- 快取只在單進程內有效，重啟即清空；未做持久化（符合唯讀、輕量定位）。
++- 部分縣市失敗時仍會寫入快取（15 分鐘內不重試該市），需按「立即更新」重抓。
++- 時間硬編碼 `Asia/Taipei`；不做多語系、使用者系統、歷史資料或資料庫。
++- 未提供 Dockerfile／正式 WSGI 啟動腳本，部署面另案處理。
+diff --git a/app.py b/app.py
+index e182be5..15ad45c 100644
+--- a/app.py
++++ b/app.py
+@@ -1,6 +1,25 @@
+-from flask import Flask, render_template, redirect, url_for, request
++"""Flask 入口：查詢即出圖的台灣氣溫預報看板。
++
++路由只有一個 GET /：
++1. 參數白名單化（city 多選、days 1–7、mode、variant、refresh）
++2. 15 分鐘 TTL 的資料快取 + 渲染快取（PNG 落地，命中不重繪）
++3. 失敗時誠實降級：有舊資料就顯示舊圖並標「非最新」，沒有就顯示錯誤與重試入口
++"""
++
++from __future__ import annotations
++
++import logging
+ import os
++import re
++import threading
++import time
++from dataclasses import dataclass
+ from datetime import datetime
++from zoneinfo import ZoneInfo
++
++from flask import Flask, render_template, request, url_for
++
++import insights
+ import weather_fetcher
+ 
+ app = Flask(__name__)
+@@ -18,44 +37,439 @@ CITIES = {
+     "Chiayi": {"lat": 23.4791, "lon": 120.4497, "name_tw": "嘉義市"},
+     "Hualien": {"lat": 23.9769, "lon": 121.6044, "name_tw": "花蓮縣"},
+     "Taitung": {"lat": 22.7583, "lon": 121.1444, "name_tw": "台東縣"},
+-    "Yilan": {"lat": 24.7570, "lon": 121.7530, "name_tw": "宜蘭縣"}
++    "Yilan": {"lat": 24.7570, "lon": 121.7530, "name_tw": "宜蘭縣"},
+ }
+ 
+-# Ensure static folder exists
+-STATIC_FOLDER = "static"
+-if not os.path.exists(STATIC_FOLDER):
+-    os.makedirs(STATIC_FOLDER)
+-
+-def perform_update(city_key, days):
+-    city_info = CITIES.get(city_key, CITIES["Taipei"])
+-    lat = city_info["lat"]
+-    lon = city_info["lon"]
+-    name_tw = city_info["name_tw"]
+-    
+-    df = weather_fetcher.fetch_weather_data(lat, lon, name_tw, days)
+-    if df is not None:
+-        plot_path = os.path.join(STATIC_FOLDER, "current_forecast.png")
+-        weather_fetcher.plot_temperature_trend(df, name_tw, filename=plot_path)
+-        return True
+-    return False
+-
+-@app.route('/')
++DEFAULT_CITY = "Taipei"
++DEFAULT_DAYS = 5
++DAYS_MIN, DAYS_MAX = 1, 7
++MAX_CITIES = 3
++MODES = ("max", "both")
++VARIANTS = ("desktop", "mobile")
++AUTO_VARIANT = "auto"
++
++# 15 分鐘 TTL：Open-Meteo 為數值模型預報，短時間內重複查詢不會有新資料；
++# 太長會讓「預報」失去意義，太短等於沒有快取。可用環境變數調整。
++CACHE_TTL_SECONDS = int(os.environ.get("WEATHER_CACHE_TTL_SECONDS", "900"))
++MAX_CACHED_IMAGES = int(os.environ.get("WEATHER_MAX_CACHED_IMAGES", "64"))
++
++TIMEZONE_NAME = "Asia/Taipei"
++TIMEZONE = ZoneInfo(TIMEZONE_NAME)
++STATIC_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
++IMAGE_PATTERN = re.compile(r"^forecast_[A-Za-z0-9_-]+\.png$")
++
++app.logger.setLevel(logging.INFO)
++
++
++# --------------------------------------------------------------------------- #
++# 參數解析（集中一處，route 與 perform_update 都不再各自解析）
++# --------------------------------------------------------------------------- #
++@dataclass(frozen=True)
++class Query:
++    cities: tuple[str, ...]
++    days: int
++    mode: str
++    variant: str
++    refresh: bool
++    notices: tuple[str, ...]
++
++
++def parse_query(args) -> Query:
++    """把 query string 收斂成白名單後的安全參數；非法值一律回退並留下提示。"""
++    notices: list[str] = []
++
++    selected: list[str] = []
++    invalid: list[str] = []
++    for raw in args.getlist("city"):
++        key = (raw or "").strip()
++        if not key:
++            continue
++        if key in CITIES:
++            if key not in selected:
++                selected.append(key)
++        elif key not in invalid:
++            invalid.append(key)
++
++    raw_city_count = len([value for value in args.getlist("city") if (value or "").strip()])
++    if not selected:
++        selected = [DEFAULT_CITY]
++        if invalid:
++            notices.append(
++                f"縣市參數無效（{'、'.join(invalid[:3])}），已顯示 {CITIES[DEFAULT_CITY]['name_tw']}。"
++            )
++        elif raw_city_count == 0 and args.getlist("city"):
++            notices.append(f"未選擇任何縣市，已顯示 {CITIES[DEFAULT_CITY]['name_tw']}。")
++    elif invalid:
++        notices.append(f"已忽略無效縣市：{'、'.join(invalid[:3])}。")
++
++    dropped: list[str] = []
++    if len(selected) > MAX_CITIES:
++        dropped = selected[MAX_CITIES:]
++        selected = selected[:MAX_CITIES]
++
++    # 順序正規化：同城市不同順序命中同一快取，圖例與色線也固定
++    selected = [key for key in CITIES if key in set(selected)]
++    if dropped:
++        notices.append(
++            f"最多同時比較 {MAX_CITIES} 個縣市，已保留 "
++            f"{'、'.join(CITIES[key]['name_tw'] for key in selected)}，"
++            f"忽略 {'、'.join(CITIES[key]['name_tw'] for key in dropped)}。"
++        )
++
++    raw_days = args.get("days")
++    if raw_days is None or not raw_days.strip():
++        days = DEFAULT_DAYS
++    else:
++        try:
++            requested = int(raw_days.strip())
++        except (TypeError, ValueError):
++            days = DEFAULT_DAYS
++            notices.append(f"天數「{raw_days.strip()[:12]}」不是有效整數，已改用預設 {DEFAULT_DAYS} 天。")
++        else:
++            days = max(DAYS_MIN, min(DAYS_MAX, requested))
++            if days != requested:
++                notices.append(f"天數僅支援 {DAYS_MIN}–{DAYS_MAX} 天，已調整為 {days} 天。")
++
++    raw_mode = (args.get("mode") or "").strip().lower()
++    default_mode = "max" if len(selected) > 1 else "both"
++    if raw_mode in MODES:
++        mode = raw_mode
++    else:
++        mode = default_mode
++        if raw_mode:
++            notices.append(f"未知比較模式「{raw_mode[:12]}」，已改用預設模式。")
++
++    raw_variant = (args.get("variant") or "").strip().lower()
++    if raw_variant in VARIANTS:
++        variant = raw_variant
++    else:
++        variant = AUTO_VARIANT
++        if raw_variant and raw_variant != AUTO_VARIANT:
++            notices.append(f"未知版面「{raw_variant[:12]}」，已改用自動版面。")
++
++    refresh = (args.get("refresh") or "").strip().lower() in {"1", "true", "yes", "on"}
++
++    return Query(tuple(selected), days, mode, variant, refresh, tuple(notices))
++
++
++# --------------------------------------------------------------------------- #
++# 快取
++# --------------------------------------------------------------------------- #
++@dataclass
++class DataEntry:
++    cities: tuple[str, ...]
++    days: int
++    frames: tuple[weather_fetcher.CitySeries, ...]
++    fetched_at: datetime
++    failures: dict[str, str]
++
++
++_data_cache: dict[tuple[tuple[str, ...], int], DataEntry] = {}
++_render_cache: dict[tuple[tuple[str, ...], int, str, str], dict] = {}
++_key_locks: dict[tuple[tuple[str, ...], int], threading.Lock] = {}
++_cache_lock = threading.Lock()
++_render_lock = threading.Lock()  # Matplotlib pyplot 全域狀態非執行緒安全，繪圖序列化
++
++fetch_calls = 0  # 測試與 log 用的外部 API 呼叫計數
++
++
++def _key_lock(key: tuple[tuple[str, ...], int]) -> threading.Lock:
++    with _cache_lock:
++        lock = _key_locks.get(key)
++        if lock is None:
++            lock = threading.Lock()
++            _key_locks[key] = lock
++        return lock
++
++
++def _now() -> datetime:
++    return datetime.now(TIMEZONE)
++
++
++def _is_fresh(entry: DataEntry) -> bool:
++    return (_now() - entry.fetched_at).total_seconds() < CACHE_TTL_SECONDS
++
++
++def reset_runtime_state() -> None:
++    """清空記憶體快取並移除舊圖（服務啟動時呼叫）。"""
++    global fetch_calls
++    with _cache_lock:
++        _data_cache.clear()
++        _render_cache.clear()
++        _key_locks.clear()
++        fetch_calls = 0
++    os.makedirs(STATIC_FOLDER, exist_ok=True)
++    for name in os.listdir(STATIC_FOLDER):
++        if name == "current_forecast.png" or IMAGE_PATTERN.match(name):
++            try:
++                os.remove(os.path.join(STATIC_FOLDER, name))
++            except OSError:
++                app.logger.warning("無法刪除舊圖 %s", name)
++
++
++def prune_static(limit: int | None = None) -> None:
++    """只保留最近使用的 N 張 PNG，避免 static/ 無限膨脹。"""
++    limit = MAX_CACHED_IMAGES if limit is None else limit
++    try:
++        names = [name for name in os.listdir(STATIC_FOLDER) if IMAGE_PATTERN.match(name)]
++    except FileNotFoundError:
++        return
++    if len(names) <= limit:
++        return
++    files = sorted(names, key=lambda name: os.path.getmtime(os.path.join(STATIC_FOLDER, name)))
++    for name in files[: len(names) - limit]:
++        try:
++            os.remove(os.path.join(STATIC_FOLDER, name))
++        except OSError:
++            app.logger.warning("無法清理圖檔 %s", name)
++
++
++def load_data(query: Query) -> tuple[DataEntry | None, str, str | None]:
++    """回傳 (資料, 狀態, 失敗原因)。狀態為 fresh / cached / stale / error。
++
++    同一個 (cities, days) 的冷啟動請求會排隊（single-flight），避免併發時
++    對免費 API 重複呼叫與重複重繪。
++    """
++    global fetch_calls
++    key = (query.cities, query.days)
++    with _cache_lock:
++        cached = _data_cache.get(key)
++
++    if cached is not None and not query.refresh and _is_fresh(cached):
++        return cached, "cached", None
++
++    started = _now()
++    with _key_lock(key):
++        with _cache_lock:
++            cached = _data_cache.get(key)
++        # 若在排隊期間別的請求已經完成抓取（fetched_at >= 開始等待時間）就直接沿用，
++        # 讓併發的冷啟／refresh 只打一次 API；循序操作仍會真的重新抓取。
++        if cached is not None and _is_fresh(cached):
++            if not query.refresh or cached.fetched_at >= started:
++                return cached, "cached", None
++
++        targets = [{"key": city_key, **CITIES[city_key]} for city_key in query.cities]
++        with _cache_lock:
++            fetch_calls += 1
++        app.logger.info("呼叫 Open-Meteo：cities=%s days=%s", ",".join(query.cities), query.days)
++        try:
++            frames, failures = weather_fetcher.fetch_many(targets, query.days)
++        except Exception as exc:  # 外部服務邊界：任何未預期錯誤都要降級而非 500
++            app.logger.exception("抓取氣象資料失敗")
++            frames, failures = [], {
++                city_key: f"氣象服務暫時無法使用（{type(exc).__name__}）" for city_key in query.cities
++            }
++
++        if frames:
++            entry = DataEntry(
++                cities=query.cities,
++                days=query.days,
++                frames=tuple(frames),
++                fetched_at=_now(),
++                failures=failures,
++            )
++            with _cache_lock:
++                _data_cache[key] = entry
++                for stale_key in [
++                    item for item in _render_cache if item[0] == key[0] and item[1] == key[1]
++                ]:
++                    _render_cache.pop(stale_key, None)
++            return entry, "fresh", None
++
++    reason = "；".join(dict.fromkeys(failures.values())) or "無法取得任何縣市資料"
++    if cached is not None:
++        return cached, "stale", reason
++    return None, "error", reason
++
++
++def image_filename(cities: tuple[str, ...], days: int, mode: str, variant: str) -> str:
++    """檔名帶 city + days + mode + variant，避免併發請求互相覆寫。"""
++    tag = re.sub(r"[^A-Za-z0-9_-]", "", "-".join(cities))
++    return f"forecast_{tag}_{days}d_{mode}_{variant}.png"
++
++
++def ensure_image(entry: DataEntry, mode: str, variant: str) -> dict | None:
++    """命中渲染快取就回傳既有 PNG，否則重繪；回傳 {filename, stamp}。"""
++    key = (entry.cities, entry.days, mode, variant)
++    filename = image_filename(entry.cities, entry.days, mode, variant)
++    path = os.path.join(STATIC_FOLDER, filename)
++
++    with _cache_lock:
++        record = _render_cache.get(key)
++    if record and os.path.exists(path):
++        return record
++
++    with _render_lock:
++        with _cache_lock:
++            record = _render_cache.get(key)
++        if record and os.path.exists(path):
++            return record
++        weather_fetcher.plot_temperature_trend(
++            list(entry.frames), path, variant=variant, mode=mode
++        )
++        record = {"filename": filename, "stamp": int(time.time() * 1000)}
++        with _cache_lock:
++            _render_cache[key] = record
++        app.logger.info("產生圖表 %s", filename)
++
++    prune_static()
++    return record
++
++
++# --------------------------------------------------------------------------- #
++# 畫面需要的衍生資訊
++# --------------------------------------------------------------------------- #
++def _temperature(value) -> str:
++    try:
++        number = float(value)
++    except (TypeError, ValueError):
++        return "—"
++    if number != number:  # NaN
++        return "—"
++    return f"{number:.1f}°C"
++
++
++def build_summary(entry: DataEntry, comparison: dict | None) -> dict:
++    """v1.5 摘要卡：今日各市高／低溫 + 單市的一週走向。"""
++    first = entry.frames[0].df
++    day = insights.format_day(first["Date"].iloc[0]) if len(first) else ""
++    rows = [
++        {
++            "name": frame.name_tw,
++            "max": _temperature(frame.df["Max Temp"].iloc[0]) if len(frame.df) else "—",
++            "min": _temperature(frame.df["Min Temp"].iloc[0]) if len(frame.df) else "—",
++        }
++        for frame in entry.frames
++    ]
++    trend = None
++    if comparison is None and len(first) > 1:
++        trend = (
++            f"{insights.format_day(first['Date'].iloc[0])} {_temperature(first['Max Temp'].iloc[0])}"
++            f" → {insights.format_day(first['Date'].iloc[-1])} {_temperature(first['Max Temp'].iloc[-1])}"
++        )
++    return {"day": day, "rows": rows, "trend": trend}
++
++
++def build_status(state: str, entry: DataEntry | None, error: str | None) -> dict:
++    labels = {
++        "fresh": "最新抓取",
++        "cached": "快取命中（有效期內）",
++        "stale": "非最新資料",
++        "error": "資料取得失敗",
++    }
++    ttl_minutes = max(1, CACHE_TTL_SECONDS // 60)
++    status = {
++        "state": state,
++        "label": labels.get(state, "未知狀態"),
++        "error": error,
++        "fetched_at": entry.fetched_at.strftime("%Y-%m-%d %H:%M") if entry else None,
++        "timezone": TIMEZONE_NAME,
++        "ttl_minutes": ttl_minutes,
++        "age_minutes": None,
++        "remaining_minutes": None,
++        "detail": "",
++    }
++    if entry is not None:
++        age = max(0, int((_now() - entry.fetched_at).total_seconds() // 60))
++        status["age_minutes"] = age
++        status["remaining_minutes"] = max(0, ttl_minutes - age)
++
++    if state == "fresh":
++        status["detail"] = f"剛剛向 Open-Meteo 取得資料，{ttl_minutes} 分鐘內重複瀏覽不會再呼叫 API。"
++    elif state == "cached":
++        status["detail"] = (
++            f"{status['age_minutes']} 分鐘前取得，快取效期剩 {status['remaining_minutes']} 分鐘。"
++        )
++    elif state == "stale":
++        status["detail"] = f"暫時無法更新（{error}）。以下為 {status['fetched_at']} 取得的舊資料，非最新。"
++    elif state == "error":
++        status["detail"] = f"{error}。目前沒有任何可顯示的快取資料。"
++    return status
++
++
++# --------------------------------------------------------------------------- #
++# 路由
++# --------------------------------------------------------------------------- #
++@app.route("/")
+ def index():
+-    city = request.args.get('city', 'Taipei')
+-    days = int(request.args.get('days', 5))
+-    
+-    # Limit days to 1-7
+-    days = max(1, min(7, days))
+-    
+-    # Perform update for the selected city and days
+-    perform_update(city, days)
+-    
+-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+-    return render_template('index.html', 
+-                          cities=CITIES, 
+-                          selected_city=city, 
+-                          selected_days=days, 
+-                          datetime=now)
+-
+-if __name__ == '__main__':
+-    app.run(debug=True, port=5000)
++    query = parse_query(request.args)
++    entry, state, error = load_data(query)
++
++    images: dict[str, dict] = {}
++    render_error = None
++    insight_items: list[dict] = []
++    comparison = None
++    summary = None
++    missing = dict(entry.failures) if entry else {}
++
++    if entry is not None:
++        wanted = VARIANTS if query.variant == AUTO_VARIANT else (query.variant,)
++        for variant in wanted:
++            try:
++                record = ensure_image(entry, query.mode, variant)
++            except Exception as exc:  # 繪圖失敗屬 I/O 邊界，需顯示而非 500
++                app.logger.exception("繪圖失敗：%s", exc)
++                render_error = f"圖表產生失敗：{exc}"
++                continue
++            if record:
++                images[variant] = record
++
++        if len(entry.frames) == 1:
++            insight_items = insights.compute_insights(entry.frames[0].df)
++        else:
++            comparison = insights.compute_comparison(list(entry.frames))
++        summary = build_summary(entry, comparison)
++
++    status = build_status(state, entry, error)
++    if render_error:
++        status["state"] = "stale" if entry is not None else "error"
++        status["label"] = "圖表產生失敗"
++        status["detail"] = f"{render_error}，可點「立即更新」重試。"
++
++    names = [CITIES[key]["name_tw"] for key in query.cities]
++    if len(names) == 1:
++        alt_text = f"{names[0]} {query.days} 日氣溫預報圖"
++    else:
++        alt_text = f"{'、'.join(names)} {query.days} 日氣溫對比圖"
++    if status["fetched_at"]:
++        alt_text = f"{alt_text}，資料時間 {status['fetched_at']}（{TIMEZONE_NAME}）"
++
++    retry_url = url_for(
++        "index",
++        city=list(query.cities),
++        days=query.days,
++        mode=query.mode,
++        variant=query.variant,
++        refresh="1",
++    )
++
++    return render_template(
++        "index.html",
++        cities=CITIES,
++        selected_cities=query.cities,
++        selected_days=query.days,
++        mode=query.mode,
++        variant=query.variant,
++        notices=query.notices,
++        status=status,
++        images=images,
++        alt_text=alt_text,
++        insights=insight_items,
++        comparison=comparison,
++        summary=summary,
++        missing=missing,
++        retry_url=retry_url,
++        server_time=datetime.now(TIMEZONE).strftime("%Y-%m-%d %H:%M:%S"),
++    )
++
++
++reset_runtime_state()
++
++
++if __name__ == "__main__":
++    # port / debug 可用環境變數覆寫，避免在正式環境硬編碼開 debug
++    app.run(
++        host=os.environ.get("WEATHER_HOST", "127.0.0.1"),
++        port=int(os.environ.get("WEATHER_PORT", os.environ.get("PORT", "5000"))),
++        debug=os.environ.get("WEATHER_DEBUG", "").lower() in {"1", "true", "yes"},
++    )
+diff --git a/conftest.py b/conftest.py
+new file mode 100644
+index 0000000..2ca7a99
+--- /dev/null
++++ b/conftest.py
+@@ -0,0 +1,4 @@
++import os
++import sys
++
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+diff --git a/insights.py b/insights.py
+new file mode 100644
+index 0000000..3275fab
+--- /dev/null
++++ b/insights.py
+@@ -0,0 +1,192 @@
++"""純函式模組：把氣溫 DataFrame 轉成可讀的一週洞察與跨縣市差異。
++
++只依賴 pandas，不碰 Flask、不碰網路，方便單元測試（見 tests/test_insights.py）。
++"""
++
++from __future__ import annotations
++
++import math
++from typing import Any, Iterable, Sequence
++
++import pandas as pd
++
++DAY_FORMAT = "%m/%d"
++MAX_ITEMS = 4
++
++
++def format_day(value: Any) -> str:
++    """把日期（字串／Timestamp／date）格式化成與圖表 x 軸一致的 M/D。"""
++    if value is None:
++        return ""
++    try:
++        stamp = pd.Timestamp(value)
++    except (TypeError, ValueError):
++        return str(value)
++    if pd.isna(stamp):
++        return ""
++    return stamp.strftime(DAY_FORMAT)
++
++
++def _clean(value: Any) -> float | None:
++    """把 NaN / None / 非數字收斂成 None，避免文案出現 nan。"""
++    if value is None:
++        return None
++    try:
++        number = float(value)
++    except (TypeError, ValueError):
++        return None
++    if math.isnan(number) or math.isinf(number):
++        return None
++    return number
++
++
++def _rows(df: pd.DataFrame | None) -> list[tuple[str, float | None, float | None]]:
++    """抽出 (日期, 最高溫, 最低溫) 序列；缺欄位或缺值都以 None 表示。"""
++    if df is None or len(df) == 0:
++        return []
++    dates: Iterable[Any] = df["Date"] if "Date" in df.columns else []
++    highs: Iterable[Any] = df["Max Temp"] if "Max Temp" in df.columns else []
++    lows: Iterable[Any] = df["Min Temp"] if "Min Temp" in df.columns else []
++    dates, highs, lows = list(dates), list(highs), list(lows)
++    rows: list[tuple[str, float | None, float | None]] = []
++    for index, day in enumerate(dates):
++        label = format_day(day)
++        if not label:
++            continue
++        high = _clean(highs[index]) if index < len(highs) else None
++        low = _clean(lows[index]) if index < len(lows) else None
++        rows.append((label, high, low))
++    return rows
++
++
++def compute_insights(
++    df: pd.DataFrame | None,
++    *,
++    city_name: str | None = None,
++    max_items: int = MAX_ITEMS,
++) -> list[dict[str, str]]:
++    """回傳 1–4 條可被圖表驗證的短句；資料不足時回空 list。
++
++    規則（皆以最高溫為主，與圖表一致）：
++    最熱日、最冷日、單日最大日夜溫差、首日→次日升降溫，全週高溫差為備援。
++    """
++    rows = _rows(df)
++    if not rows:
++        return []
++
++    highs = [(day, high) for day, high, _ in rows if high is not None]
++    items: list[dict[str, str]] = []
++
++    if len(rows) == 1:
++        day, high, low = rows[0]
++        parts = []
++        if high is not None:
++            parts.append(f"高溫 {high:.1f}°C")
++        if low is not None:
++            parts.append(f"低溫 {low:.1f}°C")
++        if not parts:
++            return []
++        text = f"{day} " + "、".join(parts)
++        if city_name:
++            text = f"{city_name} {text}"
++        return [{"key": "single_day", "label": "當日", "text": text}]
++
++    if highs:
++        hottest = max(highs, key=lambda row: row[1])
++        coldest = min(highs, key=lambda row: row[1])
++        if abs(hottest[1] - coldest[1]) < 0.05:
++            items.append(
++                {"key": "flat", "label": "氣溫", "text": f"整週最高溫持平於 {hottest[1]:.1f}°C"}
++            )
++        else:
++            items.append(
++                {"key": "hottest", "label": "最熱", "text": f"{hottest[0]} 最熱，高溫 {hottest[1]:.1f}°C"}
++            )
++            items.append(
++                {"key": "coldest", "label": "最冷", "text": f"{coldest[0]} 最冷，高溫 {coldest[1]:.1f}°C"}
++            )
++
++    diurnal = [(day, high - low, high, low) for day, high, low in rows if high is not None and low is not None]
++    if diurnal:
++        day, spread, high, low = max(diurnal, key=lambda row: row[1])
++        items.append(
++            {
++                "key": "diurnal",
++                "label": "日夜溫差",
++                "text": f"{day} 日夜溫差最大 {spread:.1f}°C（{high:.1f} / {low:.1f}）",
++            }
++        )
++
++    if len(rows) >= 2 and rows[0][1] is not None and rows[1][1] is not None:
++        first_day, first_high = rows[0][0], rows[0][1]
++        second_day, second_high = rows[1][0], rows[1][1]
++        delta = second_high - first_high
++        if abs(delta) < 0.05:
++            text = f"{second_day} 與 {first_day} 高溫相同（{second_high:.1f}°C）"
++        elif delta > 0:
++            text = f"{second_day} 較 {first_day} 升 {delta:.1f}°C"
++        else:
++            text = f"{second_day} 較 {first_day} 降 {abs(delta):.1f}°C"
++        items.append({"key": "next_day", "label": "隔日變化", "text": text})
++
++    if highs and len(items) < max_items:
++        week_range = max(high for _, high in highs) - min(high for _, high in highs)
++        if week_range >= 0.05:
++            items.append(
++                {"key": "week_range", "label": "本週高溫差", "text": f"本週高溫差 {week_range:.1f}°C"}
++            )
++
++    return items[:max_items]
++
++
++def compute_comparison(series: Sequence[Any]) -> dict[str, Any] | None:
++    """找出多縣市之間「單日最大高溫差」的日期與兩端城市。
++
++    series 只需要具備 ``name_tw`` 與 ``df`` 兩個屬性（duck typing），
++    因此不需匯入繪圖或 Flask 模組即可測試。
++    """
++    prepared: list[tuple[str, dict[str, float]]] = []
++    for item in series or []:
++        df = getattr(item, "df", None)
++        name = getattr(item, "name_tw", None)
++        if not name or df is None or len(df) == 0:
++            continue
++        day_map = {day: high for day, high, _ in _rows(df) if high is not None}
++        if day_map:
++            prepared.append((name, day_map))
++
++    if len(prepared) < 2:
++        return None
++
++    days: list[str] = []
++    for _, day_map in prepared:
++        for day in day_map:
++            if day not in days:
++                days.append(day)
++    days.sort(key=lambda day: pd.Timestamp(f"2000/{day}"))
++
++    best: dict[str, Any] | None = None
++    for day in days:
++        values = [(name, day_map[day]) for name, day_map in prepared if day in day_map]
++        if len(values) < 2:
++            continue
++        warm = max(values, key=lambda pair: pair[1])
++        cool = min(values, key=lambda pair: pair[1])
++        diff = warm[1] - cool[1]
++        if best is None or diff > best["value"]:
++            best = {
++                "value": round(diff, 1),
++                "date": day,
++                "warm": {"name": warm[0], "temp": warm[1]},
++                "cool": {"name": cool[0], "temp": cool[1]},
++            }
++
++    if best is None:
++        return None
++
++    best["text"] = (
++        f"本週最大單日高溫差 {best['value']:.1f}°C"
++        f"（{best['date']} {best['warm']['name']} {best['warm']['temp']:.1f}°C / "
++        f"{best['cool']['name']} {best['cool']['temp']:.1f}°C）"
++    )
++    return best
+diff --git a/requirements.txt b/requirements.txt
+index e5565fc..8ff9ec5 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,4 +1,5 @@
+-requests
+-pandas
+-matplotlib
+-flask
++flask==3.0.3
++requests==2.32.3
++pandas==2.2.3
++matplotlib==3.9.2
++pytest==8.3.3
+diff --git a/templates/index.html b/templates/index.html
+index 9029401..2d7f2b0 100644
+--- a/templates/index.html
++++ b/templates/index.html
+@@ -6,123 +6,598 @@
+     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+     <title>台灣氣溫預報 Dashboard</title>
+     <style>
++        *,
++        *::before,
++        *::after {
++            box-sizing: border-box;
++        }
++
+         :root {
+-            --primary-color: #007bff;
++            --primary-color: #0072B2;
++            --primary-dark: #005483;
+             --bg-color: #f0f2f5;
+             --card-bg: #ffffff;
++            --text-color: #1f2933;
++            --muted-color: #5c6772;
++            --border-color: #dfe3e8;
++            --ok: #1b7f4f;
++            --warn: #8a5a00;
++            --danger: #b3261e;
+         }
+ 
+         body {
+-            font-family: 'Segoe UI', 'Microsoft JhengHei', Tahoma, Geneva, Verdana, sans-serif;
++            font-family: 'Noto Sans CJK TC', 'Microsoft JhengHei', 'PingFang TC', 'Segoe UI', Tahoma, sans-serif;
+             background-color: var(--bg-color);
++            color: var(--text-color);
+             margin: 0;
+-            padding: 20px;
++            padding: 20px 16px 32px;
+             display: flex;
+             flex-direction: column;
+             align-items: center;
++            line-height: 1.55;
++        }
++
++        .wrap {
++            width: 100%;
++            max-width: 1040px;
+         }
+ 
+         .header {
+-            margin-bottom: 20px;
++            margin-bottom: 16px;
+             text-align: center;
+         }
+ 
++        .header h1 {
++            font-size: 1.6rem;
++            margin: 0 0 4px;
++        }
++
++        .header p {
++            margin: 0;
++            color: var(--muted-color);
++            font-size: 0.9rem;
++        }
++
++        /* 控制列 */
+         .controls {
+             background: var(--card-bg);
+-            padding: 20px;
++            padding: 16px;
+             border-radius: 12px;
+-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+-            margin-bottom: 20px;
++            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
++            margin-bottom: 16px;
++            display: flex;
++            flex-direction: column;
++            gap: 12px;
++        }
++
++        .controls fieldset {
++            border: 0;
++            margin: 0;
++            padding: 0;
++            min-width: 0;
++        }
++
++        .controls legend,
++        .form-group label {
++            display: block;
++            font-size: 0.85rem;
++            font-weight: 600;
++            color: var(--muted-color);
++            margin-bottom: 6px;
++            padding: 0;
++        }
++
++        .city-grid {
++            display: grid;
++            grid-template-columns: repeat(4, minmax(0, 1fr));
++            gap: 8px;
++        }
++
++        .city-option {
+             display: flex;
+-            gap: 20px;
+             align-items: center;
++            gap: 6px;
++            min-height: 44px;
++            padding: 4px 10px;
++            border: 1px solid var(--border-color);
++            border-radius: 8px;
++            font-size: 0.95rem;
++            cursor: pointer;
++            background: #fbfcfd;
++        }
++
++        .city-option input {
++            width: 18px;
++            height: 18px;
++            margin: 0;
++            accent-color: var(--primary-color);
++        }
++
++        .city-option:has(input:checked) {
++            border-color: var(--primary-color);
++            background: #e8f2fa;
++            font-weight: 600;
++        }
++
++        .form-row {
++            display: flex;
+             flex-wrap: wrap;
+-            justify-content: center;
++            gap: 12px;
++            align-items: flex-end;
+         }
+ 
+         .form-group {
+             display: flex;
+             flex-direction: column;
+-            gap: 5px;
++            min-width: 0;
+         }
+ 
+         select,
+         input[type="number"] {
++            min-height: 44px;
+             padding: 8px 12px;
+-            border: 1px solid #ddd;
+-            border-radius: 6px;
+-            font-size: 1em;
++            border: 1px solid var(--border-color);
++            border-radius: 8px;
++            font-size: 1rem;
++            font-family: inherit;
++            background: #fff;
++            color: inherit;
++        }
++
++        .btn {
++            display: inline-flex;
++            align-items: center;
++            justify-content: center;
++            min-height: 44px;
++            background-color: var(--primary-color);
++            color: #fff;
++            padding: 10px 20px;
++            border: none;
++            border-radius: 8px;
++            font-weight: 600;
++            font-family: inherit;
++            font-size: 1rem;
++            text-decoration: none;
++            cursor: pointer;
++        }
++
++        .btn:hover {
++            background-color: var(--primary-dark);
++        }
++
++        .btn--ghost {
++            background-color: #fff;
++            color: var(--primary-color);
++            border: 1px solid var(--primary-color);
+         }
+ 
+-        .container {
++        .btn--ghost:hover {
++            background-color: #e8f2fa;
++        }
++
++        /* 參數提示 */
++        .notices {
++            list-style: none;
++            margin: 0 0 16px;
++            padding: 12px 14px;
++            border-radius: 10px;
++            background: #fff8e6;
++            border: 1px solid #f0d48a;
++            color: #6b4b00;
++            font-size: 0.9rem;
++        }
++
++        .notices li + li {
++            margin-top: 4px;
++        }
++
++        /* 狀態列：狀態用文字標籤表達，不只靠顏色 */
++        .status {
+             background: var(--card-bg);
+-            padding: 20px;
+             border-radius: 12px;
+-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+-            max-width: 1000px;
+-            width: 100%;
++            border-left: 6px solid var(--primary-color);
++            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
++            padding: 14px 16px;
++            margin-bottom: 16px;
++            display: flex;
++            flex-wrap: wrap;
++            align-items: center;
++            gap: 8px 14px;
++        }
++
++        .status--cached {
++            border-left-color: #4a6fa5;
++        }
++
++        .status--stale {
++            border-left-color: var(--warn);
++        }
++
++        .status--error {
++            border-left-color: var(--danger);
++        }
++
++        .status__badge {
++            font-weight: 700;
++            padding: 2px 10px;
++            border-radius: 999px;
++            background: #e8f2fa;
++            color: var(--primary-dark);
++            font-size: 0.9rem;
++        }
++
++        .status--stale .status__badge {
++            background: #fdf1d8;
++            color: var(--warn);
++        }
++
++        .status--error .status__badge {
++            background: #fbe9e7;
++            color: var(--danger);
++        }
++
++        .status__item {
++            color: var(--muted-color);
++            font-size: 0.9rem;
++        }
++
++        .status__detail {
++            flex: 1 1 100%;
++            margin: 0;
++            font-size: 0.9rem;
++            color: var(--muted-color);
++        }
++
++        .status__missing {
++            flex: 1 1 100%;
++            margin: 0;
++            padding-left: 18px;
++            font-size: 0.88rem;
++            color: var(--warn);
++        }
++
++        /* 摘要卡（v1.5） */
++        .card {
++            background: var(--card-bg);
++            border-radius: 12px;
++            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
++            padding: 18px;
++            margin-bottom: 16px;
++        }
++
++        .card h2 {
++            margin: 0 0 10px;
++            font-size: 1.05rem;
++        }
++
++        .summary__temps {
++            display: flex;
++            flex-wrap: wrap;
++            gap: 10px;
++        }
++
++        .summary__city {
++            flex: 1 1 160px;
++            border: 1px solid var(--border-color);
++            border-radius: 10px;
++            padding: 10px 12px;
++            display: flex;
++            flex-wrap: wrap;
++            align-items: baseline;
++            gap: 6px 10px;
++        }
++
++        .summary__name {
++            font-weight: 700;
++        }
++
++        .summary__max {
++            color: #c0392b;
++            font-weight: 600;
++        }
++
++        .summary__min {
++            color: #1b6f9c;
++            font-weight: 600;
++        }
++
++        .summary__trend {
++            margin: 12px 0 0;
++            font-size: 0.92rem;
++            color: var(--muted-color);
++        }
++
++        /* 洞察膠囊（v1.4） */
++        .insights {
++            list-style: none;
++            display: flex;
++            flex-wrap: wrap;
++            gap: 8px;
++            margin: 0 0 16px;
++            padding: 0;
++        }
++
++        .chip {
++            background: #fff;
++            border: 1px solid var(--border-color);
++            border-radius: 999px;
++            padding: 8px 14px;
++            font-size: 0.9rem;
++            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
++        }
++
++        .chip__label {
++            display: inline-block;
++            margin-right: 6px;
++            padding: 0 8px;
++            border-radius: 999px;
++            background: #e8f2fa;
++            color: var(--primary-dark);
++            font-size: 0.8rem;
++            font-weight: 700;
++        }
++
++        .comparison {
++            margin: 0 0 16px;
++            padding: 12px 14px;
++            border-radius: 10px;
++            background: #eef6fb;
++            border: 1px solid #cfe3f1;
++            font-size: 0.95rem;
++            font-weight: 600;
++        }
++
++        .chart-card {
+             text-align: center;
+         }
+ 
+-        img {
++        .chart-card img {
++            display: block;
+             max-width: 100%;
+             height: auto;
++            margin: 0 auto;
+             border-radius: 8px;
+         }
+ 
+-        .btn {
+-            background-color: var(--primary-color);
+-            color: white;
+-            padding: 10px 20px;
+-            border: none;
+-            border-radius: 6px;
+-            font-weight: bold;
+-            cursor: pointer;
+-            transition: background 0.3s ease;
+-            font-size: 1em;
++        .chart-placeholder {
++            padding: 24px 12px;
++            border: 1px dashed var(--border-color);
++            border-radius: 10px;
++            color: var(--muted-color);
+         }
+ 
+-        .btn:hover {
+-            background-color: #0056b3;
++        .chart-placeholder p {
++            margin: 0 0 12px;
++        }
++
++        .error {
++            background: #fbe9e7;
++            border: 1px solid #f3c2bb;
++            border-radius: 12px;
++            padding: 16px;
++            margin-bottom: 16px;
++        }
++
++        .error h2 {
++            margin: 0 0 6px;
++            font-size: 1.05rem;
++            color: var(--danger);
++        }
++
++        .error p {
++            margin: 0 0 12px;
++            color: #7f231c;
++            font-size: 0.92rem;
++            word-break: break-word;
+         }
+ 
+         .footer {
+-            margin-top: 20px;
+-            color: #666;
+-            font-size: 0.9em;
++            margin-top: 8px;
++            color: var(--muted-color);
++            font-size: 0.85rem;
++            text-align: center;
++        }
++
++        /* 行動端：< 768px 控制列縱向堆疊並 sticky 置頂，圖片滿寬 */
++        @media (max-width: 767px) {
++            body {
++                padding: 10px 10px 24px;
++            }
++
++            .header h1 {
++                font-size: 1.25rem;
++            }
++
++            .controls {
++                position: sticky;
++                top: 0;
++                z-index: 20;
++                padding: 12px;
++                gap: 10px;
++                border-radius: 0 0 12px 12px;
++                box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
++            }
++
++            .city-grid {
++                grid-template-columns: repeat(3, minmax(0, 1fr));
++                max-height: 100px;
++                overflow-y: auto;
++                padding-right: 2px;
++            }
++
++            .city-option {
++                font-size: 0.88rem;
++                padding: 4px 6px;
++            }
++
++            .form-row {
++                gap: 8px;
++            }
++
++            .form-row .form-group {
++                flex: 1 1 30%;
++            }
++
++            .form-row select,
++            .form-row input[type="number"] {
++                font-size: 0.9rem;
++                padding: 8px 6px;
++            }
++
++            .controls .btn {
++                width: 100%;
++            }
++
++            .card {
++                padding: 12px;
++            }
++
++            .summary__city {
++                flex: 1 1 100%;
++            }
+         }
+     </style>
+ </head>
+ 
+ <body>
+-    <div class="header">
+-        <h1>台灣各縣市氣溫預報 Dashboard</h1>
+-    </div>
+-
+-    <form class="controls" action="/" method="get">
+-        <div class="form-group">
+-            <label for="city">選擇縣市</label>
+-            <select name="city" id="city">
+-                {% for key, info in cities.items() %}
+-                <option value="{{ key }}" {% if key==selected_city %}selected{% endif %}>{{ info.name_tw }}</option>
+-                {% endfor %}
+-            </select>
+-        </div>
+-        <div class="form-group">
+-            <label for="days">預報天數 (1-7)</label>
+-            <input type="number" name="days" id="days" value="{{ selected_days }}" min="1" max="7">
++    <main class="wrap" data-city="{{ selected_cities | join(',') }}" data-days="{{ selected_days }}"
++        data-mode="{{ mode }}" data-variant="{{ variant }}" data-status="{{ status.state }}">
++
++        <div class="header">
++            <h1>台灣各縣市氣溫預報 Dashboard</h1>
++            <p>查詢即出圖・唯讀・免登入（資料來源 Open-Meteo）</p>
+         </div>
+-        <button type="submit" class="btn">更新顯示</button>
+-    </form>
+ 
+-    <div class="container">
+-        <img src="{{ url_for('static', filename='current_forecast.png') }}?v={{ range(1, 100000) | random }}"
+-            alt="Temperature Trend">
+-    </div>
++        {% if notices %}
++        <ul class="notices" role="status">
++            {% for notice in notices %}
++            <li>{{ notice }}</li>
++            {% endfor %}
++        </ul>
++        {% endif %}
++
++        <form class="controls" action="/" method="get">
++            <fieldset>
++                <legend>選擇縣市（最多 3 個，可疊圖比較）</legend>
++                <div class="city-grid">
++                    {% for key, info in cities.items() %}
++                    <label class="city-option">
++                        <input type="checkbox" name="city" value="{{ key }}" {% if key in selected_cities %}checked{% endif %}>
++                        <span>{{ info.name_tw }}</span>
++                    </label>
++                    {% endfor %}
++                </div>
++            </fieldset>
++
++            <div class="form-row">
++                <div class="form-group">
++                    <label for="days">預報天數（1–7）</label>
++                    <input type="number" name="days" id="days" value="{{ selected_days }}" min="1" max="7"
++                        inputmode="numeric">
++                </div>
++                <div class="form-group">
++                    <label for="mode">比較模式</label>
++                    <select name="mode" id="mode">
++                        <option value="max" {% if mode=='max' %}selected{% endif %}>只看最高溫</option>
++                        <option value="both" {% if mode=='both' %}selected{% endif %}>最高＋最低溫</option>
++                    </select>
++                </div>
++                <div class="form-group">
++                    <label for="variant">圖表版面</label>
++                    <select name="variant" id="variant">
++                        <option value="auto" {% if variant=='auto' %}selected{% endif %}>自動</option>
++                        <option value="desktop" {% if variant=='desktop' %}selected{% endif %}>桌機</option>
++                        <option value="mobile" {% if variant=='mobile' %}selected{% endif %}>手機</option>
++                    </select>
++                </div>
++                <button type="submit" class="btn">更新顯示</button>
++            </div>
++        </form>
+ 
+-    <div class="footer">
+-        資料來源：Open-Meteo API | 最後更新時間：{{ datetime }}
+-    </div>
++        <section class="status status--{{ status.state }}" aria-live="polite">
++            <span class="status__badge">{{ status.label }}</span>
++            {% if status.fetched_at %}
++            <span class="status__item">資料時間 {{ status.fetched_at }}（{{ status.timezone }}）</span>
++            {% endif %}
++            {% if status.state in ('fresh', 'cached') %}
++            <span class="status__item">快取有效期 {{ status.ttl_minutes }} 分鐘</span>
++            {% endif %}
++            <p class="status__detail">{{ status.detail }}</p>
++            {% if missing %}
++            <ul class="status__missing">
++                {% for key, reason in missing.items() %}
++                <li>{{ cities[key].name_tw }}：{{ reason }}</li>
++                {% endfor %}
++            </ul>
++            {% endif %}
++            {% if status.state != 'error' %}
++            <a class="btn btn--ghost" href="{{ retry_url }}">立即更新</a>
++            {% endif %}
++        </section>
++
++        {% if status.state == 'error' %}
++        <section class="error" role="alert">
++            <h2>資料取得失敗</h2>
++            <p>{{ status.error }}</p>
++            <a class="btn" href="{{ retry_url }}">重新嘗試</a>
++        </section>
++        {% endif %}
++
++        {% if summary %}
++        <section class="card summary">
++            <h2>今日摘要{% if summary.day %}（{{ summary.day }}）{% endif %}</h2>
++            <div class="summary__temps">
++                {% for row in summary.rows %}
++                <div class="summary__city">
++                    <span class="summary__name">{{ row.name }}</span>
++                    <span class="summary__max">高 {{ row.max }}</span>
++                    <span class="summary__min">低 {{ row.min }}</span>
++                </div>
++                {% endfor %}
++            </div>
++            {% if summary.trend %}
++            <p class="summary__trend">一週走向：{{ summary.trend }}</p>
++            {% endif %}
++        </section>
++        {% endif %}
++
++        {% if insights %}
++        <ul class="insights">
++            {% for item in insights %}
++            <li class="chip" data-key="{{ item.key }}"><span class="chip__label">{{ item.label }}</span>{{ item.text }}</li>
++            {% endfor %}
++        </ul>
++        {% endif %}
++
++        {% if images or status.state != 'error' %}
++        <section class="card chart-card">
++            {% if images %}
++            <picture>
++                {% if images.mobile and images.desktop %}
++                <source media="(max-width: 767px)"
++                    srcset="{{ url_for('static', filename=images.mobile.filename) }}?v={{ images.mobile.stamp }}">
++                {% endif %}
++                {% set primary = images.desktop or images.mobile %}
++                <img src="{{ url_for('static', filename=primary.filename) }}?v={{ primary.stamp }}"
++                    alt="{{ alt_text }}">
++            </picture>
++            {% else %}
++            <div class="chart-placeholder">
++                <p>目前沒有可顯示的圖表（{{ status.error or '資料尚未就緒' }}）。</p>
++                <a class="btn" href="{{ retry_url }}">重新取得資料</a>
++            </div>
++            {% endif %}
++        </section>
++        {% endif %}
++
++        {% if comparison %}
++        <p class="comparison" data-key="comparison">{{ comparison.text }}</p>
++        {% endif %}
++
++        <div class="footer">
++            資料來源：Open-Meteo API（時區 {{ status.timezone }}）| 頁面產生時間：{{ server_time }}
++        </div>
++    </main>
+ </body>
+ 
+-</html>
+\ No newline at end of file
++</html>
+diff --git a/test_app.py b/test_app.py
+index 1b67f5e..3074c70 100644
+--- a/test_app.py
++++ b/test_app.py
+@@ -1,35 +1,63 @@
++"""整合測試：需先在本機啟動服務（預設 http://127.0.0.1:5000）。
++
++    WEATHER_PORT=5000 python app.py &
++    python -m pytest test_app.py -q      # 或 python test_app.py
++
++斷言改為語意層（頁面上的 data-* 狀態與中文文案），不再依賴 `selected` 字串位置，
++避免模板一調整就碎裂。單元測試見 tests/（免起服務、免公網）。
++"""
++
++import os
+ import unittest
++
+ import requests
+-import time
+ 
+-class TestWeatherDashboard(unittest.TestCase):
+-    BASE_URL = "http://127.0.0.1:5000"
++BASE_URL = os.environ.get("WEATHER_BASE_URL", "http://127.0.0.1:5000")
++
+ 
++class TestWeatherDashboard(unittest.TestCase):
+     def test_index_page(self):
+-        """Test if the index page is accessible."""
+-        response = requests.get(self.BASE_URL)
++        """首頁可存取，且帶有狀態列與表單。"""
++        response = requests.get(BASE_URL, timeout=30)
+         self.assertEqual(response.status_code, 200)
+         self.assertIn("台灣各縣市氣溫預報", response.text)
++        self.assertIn("data-city=", response.text)
++        self.assertIn("status__badge", response.text)
+ 
+     def test_city_selection(self):
+-        """Test if selecting a city works."""
+-        params = {"city": "Taichung", "days": 3}
+-        response = requests.get(self.BASE_URL, params=params)
++        """選定縣市與天數會反映在頁面狀態與表單選取。"""
++        response = requests.get(BASE_URL, params={"city": "Taichung", "days": 3}, timeout=30)
+         self.assertEqual(response.status_code, 200)
+-        self.assertIn('value="Taichung" selected', response.text)
+-        self.assertIn('value="3"', response.text)
++        self.assertIn('data-city="Taichung"', response.text)
++        self.assertIn('data-days="3"', response.text)
++        self.assertIn("台中市", response.text)
++        # 被選中的縣市 checkbox 應為 checked
++        self.assertRegex(response.text, r'value="Taichung"\s+checked')
+ 
+     def test_invalid_days_limit(self):
+-        """Test if days are limited between 1 and 7."""
+-        # Test upper limit
+-        params = {"city": "Taipei", "days": 10}
+-        response = requests.get(self.BASE_URL, params=params)
+-        self.assertIn('value="7"', response.text)
+-        
+-        # Test lower limit
+-        params = {"city": "Taipei", "days": 0}
+-        response = requests.get(self.BASE_URL, params=params)
+-        self.assertIn('value="1"', response.text)
++        """天數超出 1–7 時會被夾回邊界，且畫面與出圖一致。"""
++        upper = requests.get(BASE_URL, params={"city": "Taipei", "days": 10}, timeout=30)
++        self.assertEqual(upper.status_code, 200)
++        self.assertIn('data-days="7"', upper.text)
++
++        lower = requests.get(BASE_URL, params={"city": "Taipei", "days": 0}, timeout=30)
++        self.assertEqual(lower.status_code, 200)
++        self.assertIn('data-days="1"', lower.text)
++
++    def test_non_numeric_days_falls_back(self):
++        """非整數天數不得 500，回退預設 5 天並提示。"""
++        response = requests.get(BASE_URL, params={"city": "Taipei", "days": "abc"}, timeout=30)
++        self.assertEqual(response.status_code, 200)
++        self.assertIn('data-days="5"', response.text)
++        self.assertIn("不是有效整數", response.text)
++
++    def test_unknown_city_falls_back_to_taipei(self):
++        """未知縣市回退台北市且選單正確選中，不 500。"""
++        response = requests.get(BASE_URL, params={"city": "Nowhere", "days": 3}, timeout=30)
++        self.assertEqual(response.status_code, 200)
++        self.assertIn('data-city="Taipei"', response.text)
++        self.assertRegex(response.text, r'value="Taipei"\s+checked')
++
+ 
+ if __name__ == "__main__":
+     print("Starting Automated Tests...")
+diff --git a/tests/test_app_unit.py b/tests/test_app_unit.py
+new file mode 100644
+index 0000000..d54ad7f
+--- /dev/null
++++ b/tests/test_app_unit.py
+@@ -0,0 +1,302 @@
++"""Flask 路由層測試：參數白名單、快取、降級、多市疊圖、variant。
++
++使用 Flask test_client + monkeypatch 假 API，不需先啟動 5000 埠、不需公網。
++"""
++
++import os
++import re
++import threading
++from datetime import timedelta
++
++import pandas as pd
++import pytest
++from werkzeug.datastructures import MultiDict
++
++import app as app_module
++import weather_fetcher
++
++START_DAY = 25
++HIGH_BASE = {
++    "Taipei": 31.2,
++    "Kaohsiung": 26.4,
++    "Taichung": 28.0,
++    "Tainan": 29.5,
++    "Hualien": 27.1,
++    "Keelung": 24.0,
++}
++
++
++def build_df(days: int, key: str = "Taipei") -> pd.DataFrame:
++    base = HIGH_BASE.get(key, 25.0)
++    dates = [f"2026-12-{START_DAY + index:02d}" for index in range(days)]
++    highs = [round(base - index * 0.4, 1) for index in range(days)]
++    lows = [round(base - 8 - index * 0.3, 1) for index in range(days)]
++    return pd.DataFrame({"Date": dates, "Max Temp": highs, "Min Temp": lows})
++
++
++@pytest.fixture
++def env(monkeypatch, tmp_path):
++    static = tmp_path / "static"
++    static.mkdir()
++    monkeypatch.setattr(app_module, "STATIC_FOLDER", str(static))
++    app_module.reset_runtime_state()
++    app_module.app.config["TESTING"] = True
++
++    calls: list[dict] = []
++    state = {"failing": set()}
++
++    def fake_fetch_many(targets, days, **kwargs):
++        calls.append({"cities": [target["key"] for target in targets], "days": days})
++        frames, failures = [], {}
++        for target in targets:
++            if target["key"] in state["failing"]:
++                failures[target["key"]] = "無法連線至氣象服務（Open-Meteo），請確認網路狀態"
++                continue
++            frames.append(
++                weather_fetcher.CitySeries(
++                    target["key"], target["name_tw"], build_df(days, target["key"])
++                )
++            )
++        return frames, failures
++
++    monkeypatch.setattr(weather_fetcher, "fetch_many", fake_fetch_many)
++    return {
++        "client": app_module.app.test_client(),
++        "calls": calls,
++        "state": state,
++        "static": static,
++    }
++
++
++def text_of(response) -> str:
++    return response.get_data(as_text=True)
++
++
++def test_index_renders_single_city_with_insights_and_status(env):
++    response = env["client"].get("/")
++    html = text_of(response)
++
++    assert response.status_code == 200
++    assert 'data-city="Taipei"' in html
++    assert 'data-days="5"' in html
++    assert 'data-status="fresh"' in html
++    assert "最新抓取" in html
++    assert "台北市 5 日氣溫預報" in html  # alt 文字
++    assert 'class="chip"' in html
++    assert "本週最大單日高溫差" not in html
++    assert re.search(r"forecast_Taipei_5d_both_desktop\.png", html)
++    assert re.search(r"forecast_Taipei_5d_both_mobile\.png", html)
++
++
++def test_second_load_hits_cache_and_skips_api(env):
++    env["client"].get("/")
++    assert len(env["calls"]) == 1
++
++    html = text_of(env["client"].get("/"))
++    assert len(env["calls"]) == 1
++    assert "快取命中" in html
++    assert "分鐘前取得" in html
++
++
++def test_refresh_bypasses_ttl(env):
++    env["client"].get("/")
++    caller = env["client"]
++    before = text_of(caller.get("/?refresh=1"))
++    assert len(env["calls"]) == 2
++    assert "最新抓取" in before
++
++
++def test_stale_cache_is_shown_with_explicit_warning(env):
++    env["client"].get("/")
++    key = (("Taipei",), 5)
++    app_module._data_cache[key].fetched_at -= timedelta(hours=2)
++
++    env["state"]["failing"].add("Taipei")
++    html = text_of(env["client"].get("/?refresh=1"))
++
++    assert "非最新資料" in html
++    assert "暫時無法更新" in html
++    assert re.search(r"forecast_Taipei_5d_both_desktop\.png", html)
++    assert "2026-12-25" in html  # 仍顯示舊資料的資料時間
++
++
++def test_error_state_without_cache_renders_200_and_no_broken_image(env):
++    env["state"]["failing"].add("Taipei")
++    response = env["client"].get("/")
++    html = text_of(response)
++
++    assert response.status_code == 200
++    assert 'data-status="error"' in html
++    assert "資料取得失敗" in html
++    assert "重新嘗試" in html
++    assert "forecast_" not in html
++    assert "<img" not in html  # 無資料時不渲染圖片，避免破圖
++
++
++@pytest.mark.parametrize(
++    "query, expected_days",
++    [("days=abc", 5), ("days=3.5", 5), ("days=0", 1), ("days=99", 7), ("days=", 5)],
++)
++def test_invalid_days_fall_back_or_clamp(env, query, expected_days):
++    response = env["client"].get(f"/?{query}")
++    html = text_of(response)
++
++    assert response.status_code == 200
++    assert f'data-days="{expected_days}"' in html
++    assert f"_{expected_days}d_" in html  # 檔名與實際出圖天數一致
++
++
++def test_unknown_city_falls_back_to_taipei(env):
++    response = env["client"].get("/?city=Nowhere")
++    html = text_of(response)
++
++    assert response.status_code == 200
++    assert 'data-city="Taipei"' in html
++    assert "縣市參數無效" in html
++    assert "台北市" in html
++
++
++def test_multi_city_defaults_to_max_mode_with_comparison(env):
++    html = text_of(env["client"].get("/?city=Taipei&city=Kaohsiung&days=3"))
++    assert 'data-mode="max"' in html
++    assert "本週最大單日高溫差" in html
++    assert "台北市" in html and "高雄市" in html
++    assert 'class="chip"' not in html  # 疊圖模式不出現單市洞察
++    assert re.search(r"forecast_Taipei-Kaohsiung_3d_max_desktop\.png", html)
++
++
++def test_multi_city_is_capped_at_three_and_deduplicated(env):
++    html = text_of(
++        env["client"].get(
++            "/?city=Taipei&city=Kaohsiung&city=Taichung&city=Tainan&city=Taipei"
++        )
++    )
++    assert 'data-city="Taipei,Taichung,Kaohsiung"' in html
++    assert "最多同時比較 3 個縣市" in html
++    assert env["calls"][0]["cities"] == ["Taipei", "Taichung", "Kaohsiung"]
++
++
++def test_city_order_does_not_break_cache_key(env):
++    env["client"].get("/?city=Taipei&city=Kaohsiung&days=4")
++    env["client"].get("/?city=Kaohsiung&city=Taipei&days=4")
++    assert len(env["calls"]) == 1
++
++
++def test_partial_failure_keeps_other_cities(env):
++    env["state"]["failing"].add("Kaohsiung")
++    html = text_of(env["client"].get("/?city=Taipei&city=Kaohsiung&days=3"))
++
++    assert "高雄市：無法連線至氣象服務" in html
++    assert re.search(r"forecast_Taipei-Kaohsiung_3d_max_desktop\.png", html)
++
++
++def test_all_cities_failing_with_multi_select_returns_error_state(env):
++    env["state"]["failing"].update({"Taipei", "Kaohsiung"})
++    response = env["client"].get("/?city=Taipei&city=Kaohsiung")
++    assert response.status_code == 200
++    assert 'data-status="error"' in response.get_data(as_text=True)
++
++
++def test_variant_mobile_renders_only_mobile_image(env):
++    html = text_of(env["client"].get("/?variant=mobile"))
++    assert 'data-variant="mobile"' in html
++    assert re.search(r"forecast_Taipei_5d_both_mobile\.png", html)
++    assert not re.search(r"forecast_Taipei_5d_both_desktop\.png", html)
++    assert "<source" not in html
++
++
++def test_variant_auto_renders_both_and_uses_picture_source(env):
++    html = text_of(env["client"].get("/?variant=auto"))
++    assert 'media="(max-width: 767px)"' in html
++    assert re.search(r"forecast_Taipei_5d_both_desktop\.png", html)
++    assert re.search(r"forecast_Taipei_5d_both_mobile\.png", html)
++
++
++def test_prune_static_keeps_only_latest_files(env):
++    static = env["static"]
++    for index in range(5):
++        path = static / f"forecast_Demo_{index}d_max_desktop.png"
++        path.write_bytes(b"x")
++        os.utime(path, (1_700_000_000 + index, 1_700_000_000 + index))
++    app_module.prune_static(limit=2)
++    remaining = sorted(path.name for path in static.glob("forecast_*.png"))
++    assert len(remaining) == 2
++    assert "forecast_Demo_4d_max_desktop.png" in remaining
++
++
++def test_image_filename_is_sanitised():
++    name = app_module.image_filename(("Taipei",), 7, "both", "mobile")
++    assert name == "forecast_Taipei_7d_both_mobile.png"
++    assert re.match(r"^forecast_[A-Za-z0-9_-]+\.png$", name)
++
++
++def test_concurrent_requests_do_not_cross_image_paths(env):
++    results: list[tuple] = []
++
++    def hit(params):
++        client = app_module.app.test_client()
++        response = client.get("/", query_string=params)
++        results.append(
++            (params, response.status_code, re.findall(r"forecast_[A-Za-z0-9_-]+\.png", text_of(response)))
++        )
++
++    threads = []
++    for _ in range(4):
++        threads.append(threading.Thread(target=hit, args=({"city": "Taipei", "days": "3"},)))
++        threads.append(
++            threading.Thread(target=hit, args=({"city": "Kaohsiung", "days": "7"},))
++        )
++    for thread in threads:
++        thread.start()
++    for thread in threads:
++        thread.join()
++
++    assert len(results) == 8
++    for params, status, names in results:
++        assert status == 200
++        assert params["city"] in names[0]
++        assert f"_{params['days']}d_" in names[0]
++    assert len({name for _, _, names in results for name in names}) == 4  # 每組 2 個 variant
++
++
++def test_concurrent_cold_load_only_fetches_once(env):
++    statuses: list[int] = []
++
++    def hit():
++        client = app_module.app.test_client()
++        statuses.append(client.get("/", query_string={"city": "Taipei", "days": "6"}).status_code)
++
++    threads = [threading.Thread(target=hit) for _ in range(6)]
++    for thread in threads:
++        thread.start()
++    for thread in threads:
++        thread.join()
++
++    assert statuses == [200] * 6
++    assert len(env["calls"]) == 1
++
++
++def test_parse_query_edge_cases():
++    parse = app_module.parse_query
++
++    assert parse(MultiDict([("days", "3.5")])).days == 5
++    assert parse(MultiDict([("days", "abc")])).days == 5
++    assert parse(MultiDict([("days", "0")])).days == 1
++    assert parse(MultiDict([("days", "99")])).days == 7
++    assert parse(MultiDict([("days", "-3")])).days == 1
++    assert parse(MultiDict([("city", "Nowhere")])).cities == ("Taipei",)
++    assert parse(MultiDict([("city", "Taipei"), ("city", "Taipei")])).cities == ("Taipei",)
++    assert parse(MultiDict([("city", "")])).cities == ("Taipei",)
++
++    capped = parse(
++        MultiDict(
++            [("city", "Taipei"), ("city", "Kaohsiung"), ("city", "Taichung"), ("city", "Tainan")]
++        )
++    )
++    assert capped.cities == ("Taipei", "Taichung", "Kaohsiung")
++    assert capped.mode == "max"
++
++    defaults = parse(MultiDict([("mode", "weird"), ("variant", "weird"), ("refresh", "1")]))
++    assert defaults.mode == "both"
++    assert defaults.variant == "auto"
++    assert defaults.refresh is True
+diff --git a/tests/test_comparison.py b/tests/test_comparison.py
+new file mode 100644
+index 0000000..660fee6
+--- /dev/null
++++ b/tests/test_comparison.py
+@@ -0,0 +1,72 @@
++"""compute_comparison（南北溫差結論）的單元測試。"""
++
++from dataclasses import dataclass
++
++import pandas as pd
++import pytest
++
++from insights import compute_comparison
++
++
++@dataclass
++class FakeSeries:
++    key: str
++    name_tw: str
++    df: pd.DataFrame
++
++
++def make_series(name, highs, lows=None, dates=None):
++    dates = dates or [f"2026-12-{25 + index:02d}" for index in range(len(highs))]
++    lows = lows or [None if value is None else value - 8 for value in highs]
++    return FakeSeries(
++        key=name,
++        name_tw=name,
++        df=pd.DataFrame({"Date": dates, "Max Temp": highs, "Min Temp": lows}),
++    )
++
++
++def test_single_city_returns_none():
++    assert compute_comparison([make_series("台北市", [28.0, 29.0])]) is None
++    assert compute_comparison([]) is None
++
++
++def test_picks_largest_daily_difference_with_names_and_date():
++    taipei = make_series("台北市", [31.2, 25.0, 28.0])
++    kaohsiung = make_series("高雄市", [26.4, 24.5, 30.0])
++    result = compute_comparison([taipei, kaohsiung])
++
++    assert result is not None
++    assert result["value"] == pytest.approx(4.8)
++    assert result["date"] == "12/25"
++    assert result["warm"]["name"] == "台北市"
++    assert result["cool"]["name"] == "高雄市"
++    assert result["text"].startswith("本週最大單日高溫差 4.8°C")
++    assert "12/25" in result["text"]
++
++
++def test_null_values_are_ignored_per_day():
++    taipei = make_series("台北市", [None, 25.0, 28.0])
++    kaohsiung = make_series("高雄市", [20.0, 21.0, 22.0])
++    result = compute_comparison([taipei, kaohsiung])
++
++    assert result is not None
++    # 12/25 台北缺值 → 只剩 12/26（4.0）與 12/27（6.0）
++    assert result["value"] == pytest.approx(6.0)
++    assert result["date"] == "12/27"
++
++
++def test_all_null_returns_none():
++    taipei = make_series("台北市", [None, None])
++    kaohsiung = make_series("高雄市", [None, None])
++    assert compute_comparison([taipei, kaohsiung]) is None
++
++
++def test_three_cities_pick_global_extremes():
++    taipei = make_series("台北市", [30.0, 31.0])
++    taichung = make_series("台中市", [27.0, 28.0])
++    kaohsiung = make_series("高雄市", [25.0, 26.0])
++    result = compute_comparison([taichung, kaohsiung, taipei])
++
++    assert result["value"] == pytest.approx(5.0)
++    assert result["warm"]["name"] == "台北市"
++    assert result["cool"]["name"] == "高雄市"
+diff --git a/tests/test_insights.py b/tests/test_insights.py
+new file mode 100644
+index 0000000..64365c7
+--- /dev/null
++++ b/tests/test_insights.py
+@@ -0,0 +1,94 @@
++"""compute_insights / format_day 的單元測試（免網路、免 Flask）。"""
++
++import pandas as pd
++import pytest
++
++from insights import compute_insights, format_day
++
++
++def make_df(dates, highs, lows):
++    return pd.DataFrame({"Date": dates, "Max Temp": highs, "Min Temp": lows})
++
++
++def test_format_day_accepts_iso_string_and_timestamp():
++    assert format_day("2026-12-25") == "12/25"
++    assert format_day(pd.Timestamp("2026-01-02")) == "01/02"
++    assert format_day(None) == ""
++
++
++def test_single_day_degrades_without_hottest_coldest_duplicates():
++    df = make_df(["2026-12-25"], [28.1], [21.3])
++    items = compute_insights(df)
++    assert len(items) == 1
++    assert items[0]["key"] == "single_day"
++    assert "28.1" in items[0]["text"] and "21.3" in items[0]["text"]
++    assert "最熱" not in items[0]["text"] and "最冷" not in items[0]["text"]
++
++
++def test_all_null_returns_empty():
++    df = make_df(["2026-12-25", "2026-12-26"], [None, None], [None, None])
++    assert compute_insights(df) == []
++
++
++def test_empty_dataframe_returns_empty():
++    assert compute_insights(pd.DataFrame(columns=["Date", "Max Temp", "Min Temp"])) == []
++    assert compute_insights(None) == []
++
++
++def test_five_day_items_are_consistent_and_free_of_nan():
++    df = make_df(
++        ["2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29"],
++        [20.6, 12.6, 13.1, 21.0, 24.3],
++        [12.6, 10.2, 8.3, 8.4, 13.7],
++    )
++    items = compute_insights(df)
++    texts = " ".join(item["text"] for item in items)
++    assert "nan" not in texts.lower()
++    assert len(items) <= 4
++    assert items[0]["key"] == "hottest"
++    assert "12/29" in items[0]["text"] and "24.3" in items[0]["text"]
++    assert items[1]["key"] == "coldest"
++    assert "12/26" in items[1]["text"] and "12.6" in items[1]["text"]
++
++    diurnal = next(item for item in items if item["key"] == "diurnal")
++    assert "12/28" in diurnal["text"] and "12.6" in diurnal["text"]
++
++    next_day = next(item for item in items if item["key"] == "next_day")
++    assert "降 8.0" in next_day["text"]
++
++
++def test_none_values_are_skipped_not_rendered_as_nan():
++    df = make_df(
++        ["2026-12-25", "2026-12-26", "2026-12-27"],
++        [25.0, None, 30.0],
++        [None, 20.0, 22.0],
++    )
++    items = compute_insights(df)
++    texts = " ".join(item["text"] for item in items)
++    assert "nan" not in texts.lower()
++    assert items[0]["key"] == "hottest" and "30.0" in items[0]["text"]
++    # 首日高溫缺值 → 不做「首日→次日」的誤導比較
++    assert all(item["key"] != "next_day" for item in items)
++
++
++def test_flat_temperatures_use_neutral_wording():
++    df = make_df(["2026-12-25", "2026-12-26"], [25.0, 25.0], [18.0, 17.0])
++    items = compute_insights(df)
++    assert items[0]["key"] == "flat"
++    assert "持平" in items[0]["text"]
++
++
++def test_two_days_have_at_most_four_items():
++    df = make_df(["2026-12-25", "2026-12-26"], [20.0, 27.0], [12.0, 18.0])
++    items = compute_insights(df)
++    assert 1 <= len(items) <= 4
++    assert {item["key"] for item in items} >= {"hottest", "coldest", "next_day"}
++
++
++@pytest.mark.parametrize("days", [1, 2, 3, 7])
++def test_item_count_never_exceeds_limit(days):
++    dates = [f"2026-12-{25 + index:02d}" for index in range(days)]
++    highs = [20.0 + index for index in range(days)]
++    lows = [15.0 + index for index in range(days)]
++    items = compute_insights(make_df(dates, highs, lows))
++    assert 1 <= len(items) <= 4
+diff --git a/tests/test_weather_fetcher.py b/tests/test_weather_fetcher.py
+new file mode 100644
+index 0000000..7b198e9
+--- /dev/null
++++ b/tests/test_weather_fetcher.py
+@@ -0,0 +1,221 @@
++"""請求硬化（timeout / 重試 / 錯誤分類）與繪圖輸出的單元測試。"""
++
++import os
++
++import pandas as pd
++import pytest
++import requests
++
++import weather_fetcher as wf
++
++PAYLOAD = {
++    "daily": {
++        "time": ["2026-12-25", "2026-12-26", "2026-12-27"],
++        "temperature_2m_max": [20.6, 12.6, 13.1],
++        "temperature_2m_min": [12.6, 10.2, 8.3],
++    }
++}
++
++
++class FakeResponse:
++    def __init__(self, status_code=200, payload=None, json_error=None):
++        self.status_code = status_code
++        self._payload = payload
++        self._json_error = json_error
++
++    def json(self):
++        if self._json_error is not None:
++            raise self._json_error
++        return self._payload
++
++
++class FakeSession:
++    """依序回放預設回應；記錄每次呼叫的 timeout 參數。"""
++
++    def __init__(self, responses):
++        self.responses = list(responses)
++        self.calls = []
++
++    def get(self, url, params=None, timeout=None):
++        self.calls.append({"url": url, "params": params, "timeout": timeout})
++        index = min(len(self.calls) - 1, len(self.responses) - 1)
++        item = self.responses[index]
++        if isinstance(item, Exception):
++            raise item
++        return item
++
++
++def fetch(session):
++    return wf.fetch_weather_data(25.0, 121.5, "台北市", 3, session=session, sleep=lambda _: None)
++
++
++def test_success_returns_dataframe_and_uses_split_timeout():
++    session = FakeSession([FakeResponse(payload=PAYLOAD)])
++    df = fetch(session)
++
++    assert list(df.columns) == ["Date", "Max Temp", "Min Temp"]
++    assert len(df) == 3
++    assert df["Max Temp"].iloc[0] == pytest.approx(20.6)
++    assert session.calls[0]["timeout"] == (wf.CONNECT_TIMEOUT, wf.READ_TIMEOUT)
++    assert session.calls[0]["params"]["timezone"] == "Asia/Taipei"
++    assert session.calls[0]["params"]["forecast_days"] == 3
++
++
++def test_retries_429_then_succeeds():
++    sleeps = []
++    session = FakeSession([FakeResponse(status_code=429), FakeResponse(payload=PAYLOAD)])
++    df = wf.fetch_weather_data(25.0, 121.5, "台北市", 3, session=session, sleep=sleeps.append)
++
++    assert len(df) == 3
++    assert len(session.calls) == 2
++    assert sleeps == [wf.BACKOFF_BASE_SECONDS]
++
++
++def test_retries_5xx_until_limit_then_raises_status_error():
++    sleeps = []
++    session = FakeSession([FakeResponse(status_code=503)])
++    with pytest.raises(wf.UpstreamStatusError) as excinfo:
++        wf.fetch_weather_data(25.0, 121.5, "台北市", 3, session=session, sleep=sleeps.append)
++
++    assert excinfo.value.status == 503
++    assert "HTTP 503" in excinfo.value.user_message
++    assert len(session.calls) == wf.MAX_RETRIES + 1
++    assert sleeps == [wf.BACKOFF_BASE_SECONDS, wf.BACKOFF_BASE_SECONDS * 2]
++
++
++def test_4xx_is_not_retried():
++    session = FakeSession([FakeResponse(status_code=404)])
++    with pytest.raises(wf.UpstreamStatusError) as excinfo:
++        fetch(session)
++    assert excinfo.value.status == 404
++    assert len(session.calls) == 1
++
++
++def test_timeout_is_classified_and_retried():
++    session = FakeSession([requests.Timeout("read timed out")])
++    with pytest.raises(wf.UpstreamTimeoutError) as excinfo:
++        fetch(session)
++    assert excinfo.value.reason == "timeout"
++    assert "逾時" in excinfo.value.user_message
++    assert len(session.calls) == wf.MAX_RETRIES + 1
++
++
++def test_connection_error_is_classified():
++    session = FakeSession([requests.ConnectionError("network down")])
++    with pytest.raises(wf.UpstreamConnectionError) as excinfo:
++        fetch(session)
++    assert excinfo.value.reason == "connection"
++    assert "無法連線" in excinfo.value.user_message
++
++
++def test_broken_json_raises_payload_error_without_retry():
++    session = FakeSession([FakeResponse(payload=None, json_error=ValueError("bad json"))])
++    with pytest.raises(wf.UpstreamPayloadError):
++        fetch(session)
++    assert len(session.calls) == 1
++
++
++def test_missing_daily_key_raises_payload_error():
++    session = FakeSession([FakeResponse(payload={"hourly": {}})])
++    with pytest.raises(wf.UpstreamPayloadError):
++        fetch(session)
++
++
++def test_all_null_temperatures_raise_payload_error():
++    payload = {
++        "daily": {
++            "time": ["2026-12-25"],
++            "temperature_2m_max": [None],
++            "temperature_2m_min": [None],
++        }
++    }
++    session = FakeSession([FakeResponse(payload=payload)])
++    with pytest.raises(wf.UpstreamPayloadError):
++        fetch(session)
++
++
++def test_partial_null_is_accepted():
++    payload = {
++        "daily": {
++            "time": ["2026-12-25", "2026-12-26"],
++            "temperature_2m_max": [20.0, None],
++            "temperature_2m_min": [None, 10.0],
++        }
++    }
++    session = FakeSession([FakeResponse(payload=payload)])
++    df = fetch(session)
++    assert len(df) == 2
++    assert pd.isna(df["Max Temp"].iloc[1])
++
++
++def test_fetch_many_keeps_other_cities_when_one_fails(monkeypatch):
++    def fake_fetch(lat, lon, name, days=5, **kwargs):
++        if name == "高雄市":
++            raise wf.UpstreamStatusError("boom", status=500)
++        return wf._parse_daily(PAYLOAD, name)
++
++    monkeypatch.setattr(wf, "fetch_weather_data", fake_fetch)
++    frames, failures = wf.fetch_many(
++        [
++            {"key": "Taipei", "lat": 25.0, "lon": 121.5, "name_tw": "台北市"},
++            {"key": "Kaohsiung", "lat": 22.6, "lon": 120.3, "name_tw": "高雄市"},
++        ],
++        3,
++    )
++
++    assert [frame.key for frame in frames] == ["Taipei"]
++    assert "Kaohsiung" in failures
++    assert "HTTP 500" in failures["Kaohsiung"]
++
++
++def test_font_resolution_never_returns_empty():
++    family = wf.resolve_font_family()
++    assert isinstance(family, str) and family
++
++
++@pytest.mark.parametrize("variant", ["desktop", "mobile"])
++@pytest.mark.parametrize("mode", ["max", "both"])
++def test_plot_writes_png_for_single_and_multi_city(tmp_path, variant, mode):
++    df = pd.DataFrame(
++        {
++            "Date": ["2026-12-25", "2026-12-26", "2026-12-27"],
++            "Max Temp": [31.2, 25.0, 28.4],
++            "Min Temp": [22.0, 18.0, 20.0],
++        }
++    )
++    single = tmp_path / f"single_{variant}_{mode}.png"
++    wf.plot_temperature_trend(
++        [wf.CitySeries("Taipei", "台北市", df)], str(single), variant=variant, mode=mode
++    )
++    assert single.exists() and single.stat().st_size > 1000
++
++    multi = tmp_path / f"multi_{variant}_{mode}.png"
++    wf.plot_temperature_trend(
++        [wf.CitySeries("Taipei", "台北市", df), wf.CitySeries("Kaohsiung", "高雄市", df)],
++        str(multi),
++        variant=variant,
++        mode=mode,
++    )
++    assert multi.exists() and multi.stat().st_size > 1000
++
++
++def test_plot_rejects_empty_series(tmp_path):
++    with pytest.raises(ValueError):
++        wf.plot_temperature_trend([], str(tmp_path / "empty.png"))
++
++
++def test_build_title_is_chinese_and_mentions_days():
++    df = pd.DataFrame({"Date": ["2026-12-25"], "Max Temp": [20.0], "Min Temp": [10.0]})
++    single = wf.build_title([wf.CitySeries("Taipei", "台北市", df)], 1)
++    assert single == "台北市 1 日氣溫預報趨勢"
++    multi = wf.build_title(
++        [wf.CitySeries("Taipei", "台北市", df), wf.CitySeries("Kaohsiung", "高雄市", df)], 1
++    )
++    assert multi == "台北市 vs 高雄市 1 日氣溫對比"
++
++
++def test_save_to_csv_writes_file(tmp_path):
++    df = pd.DataFrame({"Date": ["2026-12-25"], "Max Temp": [20.0], "Min Temp": [10.0]})
++    path = tmp_path / "taipei.csv"
++    wf.save_to_csv(df, "Taipei", str(path))
++    assert os.path.exists(path)
+diff --git a/weather_fetcher.py b/weather_fetcher.py
+index e819573..f762d9b 100644
+--- a/weather_fetcher.py
++++ b/weather_fetcher.py
+@@ -1,78 +1,535 @@
+-import requests
+-import pandas as pd
+-import matplotlib
+-matplotlib.use('Agg') # Set non-interactive backend
+-import matplotlib.pyplot as plt
++"""資料層與繪圖層：Open-Meteo 抓取、CSV 輸出、Matplotlib 折線圖。
++
++設計要點：
++- 所有對外請求都有 connect/read 分離的 timeout，且只對 429 / 5xx / 網路錯誤做有限重試。
++- 失敗一律拋出 WeatherFetchError 子類，讓路由層能分類顯示，而不是靜默回 None。
++- 繪圖使用 Agg 後端並在結束時關閉 figure，避免 Flask 長跑下記憶體累積。
++"""
++
++from __future__ import annotations
++
+ import os
+-from datetime import datetime
++import time
++from dataclasses import dataclass
++from typing import Sequence
++
++import matplotlib
++
++matplotlib.use("Agg")  # 非互動後端，必須在 import pyplot 之前設定
++import matplotlib.pyplot as plt  # noqa: E402
++import pandas as pd  # noqa: E402
++import requests  # noqa: E402
++from matplotlib import font_manager  # noqa: E402
++
++from insights import format_day  # noqa: E402
++
++API_URL = "https://api.open-meteo.com/v1/forecast"
++TIMEZONE = "Asia/Taipei"
++
++# 逾時與重試參數（行動網路太短會誤判失敗，太長會拖住首屏）
++CONNECT_TIMEOUT = 3.0
++READ_TIMEOUT = 8.0
++MAX_RETRIES = 2
++BACKOFF_BASE_SECONDS = 0.5
++RETRY_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
++
++# 字型 fallback 鏈：Linux 容器優先 Noto CJK，Windows/macOS 仍可命中原本的字型
++FONT_CANDIDATES = (
++    "Microsoft JhengHei",
++    "Microsoft YaHei",
++    "PingFang TC",
++    "Heiti TC",
++    "Noto Sans CJK TC",
++    "Noto Sans TC",
++    "Noto Sans CJK SC",
++    "Noto Sans CJK",
++    "Noto Sans CJK JP",
++    "Source Han Sans TC",
++    "WenQuanYi Zen Hei",
++    "WenQuanYi Micro Hei",
++    "SimHei",
++)
++
++# 圖表文案（中文化）
++TITLE_SUFFIX_SINGLE = "日氣溫預報趨勢"
++TITLE_SUFFIX_MULTI = "日氣溫對比"
++LABEL_X = "日期"
++LABEL_Y = "氣溫（°C）"
++LABEL_MAX = "最高溫"
++LABEL_MIN = "最低溫"
++
++SINGLE_MAX_COLOR = "#FF5733"
++SINGLE_MIN_COLOR = "#33B5E5"
++
++# 顏色固定對應城市（不隨選擇順序改變）；取 Okabe-Ito 色盲友善色系並搭配不同 marker
++CITY_STYLES = {
++    "Taipei": ("#0072B2", "o"),
++    "NewTaipei": ("#E69F00", "s"),
++    "Taoyuan": ("#56B4E9", "^"),
++    "Taichung": ("#009E73", "D"),
++    "Tainan": ("#CC79A7", "v"),
++    "Kaohsiung": ("#D55E00", "P"),
++    "Keelung": ("#5D3A9B", "X"),
++    "Hsinchu": ("#117733", "*"),
++    "Chiayi": ("#882255", "h"),
++    "Hualien": ("#44AA99", "<"),
++    "Taitung": ("#332288", ">"),
++    "Yilan": ("#999933", "p"),
++}
++FALLBACK_STYLE = ("#666666", "o")
++
++VARIANT_STYLES = {
++    "desktop": {
++        "figsize": (10.0, 6.0),
++        "dpi": 100,
++        "title_size": 16,
++        "axis_size": 12,
++        "tick_size": 10,
++        "annot_size": 9,
++        "marker_size": 6,
++        "line_width": 2.0,
++    },
++    "mobile": {
++        # 手機版不用 CSS 縮放大圖，而是直接輸出約 375 CSS px 寬的高密度小圖，
++        # 讓字級在手機上仍可讀（741×646 實體像素，顯示寬度約 375）。
++        "figsize": (3.9, 3.4),
++        "dpi": 190,
++        "title_size": 13,
++        "axis_size": 11,
++        "tick_size": 10,
++        "annot_size": 9,
++        "marker_size": 5,
++        "line_width": 1.8,
++    },
++}
++
++
++# --------------------------------------------------------------------------- #
++# 錯誤類型
++# --------------------------------------------------------------------------- #
++class WeatherFetchError(Exception):
++    """氣象資料取得失敗的基底例外，route 層依 reason / user_message 顯示。"""
++
++    reason = "unknown"
++
++    def __init__(self, message: str, *, status: int | None = None) -> None:
++        super().__init__(message)
++        self.status = status
++
++    @property
++    def user_message(self) -> str:
++        return "氣象資料取得失敗"
++
++
++class UpstreamTimeoutError(WeatherFetchError):
++    reason = "timeout"
++
++    @property
++    def user_message(self) -> str:
++        return "連線氣象服務逾時，請稍後再試"
++
++
++class UpstreamConnectionError(WeatherFetchError):
++    reason = "connection"
++
++    @property
++    def user_message(self) -> str:
++        return "無法連線至氣象服務（Open-Meteo），請確認網路狀態"
++
++
++class UpstreamStatusError(WeatherFetchError):
++    reason = "http"
++
++    @property
++    def user_message(self) -> str:
++        if self.status == 429:
++            return "已達氣象服務呼叫頻率上限（HTTP 429），請稍後再試"
++        return f"氣象服務回應異常（HTTP {self.status}）"
++
++
++class UpstreamPayloadError(WeatherFetchError):
++    reason = "payload"
++
++    @property
++    def user_message(self) -> str:
++        return "氣象服務回傳資料格式異常，無法繪圖"
++
++
++# --------------------------------------------------------------------------- #
++# 字型設定
++# --------------------------------------------------------------------------- #
++def resolve_font_family(candidates: Sequence[str] = FONT_CANDIDATES) -> str:
++    """回傳第一個實際安裝在系統上的中文字型家族名稱。
++
++    Linux 的 fonts-noto-cjk 是 .ttc 集合檔，matplotlib 只會註冊第一個 face
++    （通常是 Noto Sans CJK JP）；該 face 仍涵蓋繁體中文字形，故作為掃描備援。
++    """
++    available = {entry.name for entry in font_manager.fontManager.ttflist}
++    for name in candidates:
++        if name in available:
++            return name
++    for name in sorted(available):
++        if "CJK" in name and "Sans" in name:
++            return name
++    return "sans-serif"
++
++
++def configure_fonts() -> str:
++    """設定 Matplotlib 全域字型，回傳實際選用的家族。"""
++    family = resolve_font_family()
++    plt.rcParams["font.sans-serif"] = [
++        *[family],
++        *[name for name in FONT_CANDIDATES if name != family],
++        "DejaVu Sans",
++    ]
++    plt.rcParams["font.family"] = "sans-serif"
++    plt.rcParams["axes.unicode_minus"] = False  # 負號顯示修正
++    return family
++
++
++ACTIVE_FONT = configure_fonts()
++
++
++# --------------------------------------------------------------------------- #
++# 資料抓取
++# --------------------------------------------------------------------------- #
++@dataclass(frozen=True)
++class CitySeries:
++    """單一縣市的資料序列（key 用於配色，name_tw 用於圖例）。"""
++
++    key: str
++    name_tw: str
++    df: pd.DataFrame
+ 
+-# Set font for Chinese character support (Windows: Microsoft JhengHei)
+-plt.rcParams['font.sans-serif'] = ['Microsoft JhengHei']
+-plt.rcParams['axes.unicode_minus'] = False # Fix minus sign display issue
+ 
+-def fetch_weather_data(lat, lon, city_name, days=5):
+-    """Fetches weather forecast for a specific location using Open-Meteo API."""
+-    url = "https://api.open-meteo.com/v1/forecast"
++def _parse_daily(payload: object, city_name: str) -> pd.DataFrame:
++    if not isinstance(payload, dict):
++        raise UpstreamPayloadError(f"{city_name}: 回應不是 JSON 物件")
++    daily = payload.get("daily")
++    if not isinstance(daily, dict):
++        raise UpstreamPayloadError(f"{city_name}: 缺少 daily 欄位")
++
++    times = daily.get("time")
++    highs = daily.get("temperature_2m_max")
++    lows = daily.get("temperature_2m_min")
++    if not (isinstance(times, list) and isinstance(highs, list) and isinstance(lows, list)):
++        raise UpstreamPayloadError(f"{city_name}: daily 欄位型別不符")
++
++    length = min(len(times), len(highs), len(lows))
++    if length == 0:
++        raise UpstreamPayloadError(f"{city_name}: 回傳資料為空")
++
++    df = pd.DataFrame(
++        {
++            "Date": times[:length],
++            "Max Temp": pd.to_numeric(pd.Series(highs[:length], dtype="object"), errors="coerce"),
++            "Min Temp": pd.to_numeric(pd.Series(lows[:length], dtype="object"), errors="coerce"),
++        }
++    )
++    if df[["Max Temp", "Min Temp"]].isna().all().all():
++        raise UpstreamPayloadError(f"{city_name}: 回傳資料全為空值")
++    return df
++
++
++def fetch_weather_data(
++    lat: float,
++    lon: float,
++    city_name: str,
++    days: int = 5,
++    *,
++    session: requests.Session | None = None,
++    sleep=time.sleep,
++) -> pd.DataFrame:
++    """取得單一地點逐日高低溫；失敗時拋出 WeatherFetchError 子類。"""
++    url = API_URL
+     params = {
+         "latitude": lat,
+         "longitude": lon,
+         "daily": "temperature_2m_max,temperature_2m_min",
+-        "timezone": "Asia/Taipei",
+-        "forecast_days": days
++        "timezone": TIMEZONE,
++        "forecast_days": int(days),
+     }
+-    
+-    print(f"Fetching {days}-day forecast for {city_name}...")
+-    response = requests.get(url, params=params)
+-    
+-    if response.status_code == 200:
+-        data = response.json()
+-        daily = data['daily']
+-        
+-        df = pd.DataFrame({
+-            'Date': daily['time'],
+-            'Max Temp': daily['temperature_2m_max'],
+-            'Min Temp': daily['temperature_2m_min']
+-        })
+-        return df
+-    else:
+-        print(f"Error: Unable to fetch data for {city_name}. Status code: {response.status_code}")
+-        return None
++    http = session or requests
++    last_error: WeatherFetchError | None = None
++
++    for attempt in range(MAX_RETRIES + 1):
++        try:
++            response = http.get(url, params=params, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT))
++        except requests.Timeout as exc:
++            last_error = UpstreamTimeoutError(f"{city_name}: 請求逾時 ({exc})")
++        except requests.RequestException as exc:
++            last_error = UpstreamConnectionError(f"{city_name}: 連線失敗 ({exc})")
++        else:
++            status = getattr(response, "status_code", 0)
++            if status == 200:
++                try:
++                    payload = response.json()
++                except ValueError as exc:  # 壞 JSON
++                    raise UpstreamPayloadError(f"{city_name}: JSON 解析失敗 ({exc})") from exc
++                return _parse_daily(payload, city_name)
++            if status in RETRY_STATUS_CODES:
++                last_error = UpstreamStatusError(f"{city_name}: HTTP {status}", status=status)
++            else:
++                # 其餘 4xx（除 429）重試也不會成功
++                raise UpstreamStatusError(f"{city_name}: HTTP {status}", status=status)
++
++        if attempt < MAX_RETRIES:
++            sleep(BACKOFF_BASE_SECONDS * (2**attempt))
++
++    assert last_error is not None  # 迴圈至少執行一次
++    raise last_error
++
++
++def fetch_many(
++    targets: Sequence[dict],
++    days: int,
++    *,
++    session: requests.Session | None = None,
++    sleep=time.sleep,
++) -> tuple[list[CitySeries], dict[str, str]]:
++    """序列抓取多個縣市；單一縣市失敗不影響其他縣市。
+ 
+-def save_to_csv(df, city_name, filename=None):
+-    """Saves the weather data to a CSV file."""
++    回傳 (成功的序列, {失敗的 city key: 使用者可讀原因})。
++    """
++    frames: list[CitySeries] = []
++    failures: dict[str, str] = {}
++    for target in targets:
++        key = target["key"]
++        try:
++            df = fetch_weather_data(
++                target["lat"], target["lon"], target["name_tw"], days, session=session, sleep=sleep
++            )
++        except WeatherFetchError as exc:
++            failures[key] = exc.user_message
++            continue
++        frames.append(CitySeries(key=key, name_tw=target["name_tw"], df=df))
++    return frames, failures
++
++
++def save_to_csv(df: pd.DataFrame, city_name: str, filename: str | None = None) -> str:
++    """把資料寫成 CSV（雛形用途，非產品功能）。"""
+     if filename is None:
+         filename = f"{city_name.lower().replace(' ', '_')}_forecast.csv"
+-    df.to_csv(filename, index=False, encoding='utf-8-sig')
+-    print(f"Data saved to {filename}")
+-
+-def plot_temperature_trend(df, city_name, filename="temperature_trend.png"):
+-    """Generates a temperature trend line chart."""
+-    plt.figure(figsize=(10, 6))
+-    
+-    plt.plot(df['Date'], df['Max Temp'], marker='o', label='Max Temp', color='#FF5733', linewidth=2)
+-    plt.plot(df['Date'], df['Min Temp'], marker='s', label='Min Temp', color='#33B5E5', linewidth=2)
+-    
+-    # Adding titles and labels
+-    plt.title(f'{city_name} {len(df)}-Day Temperature Forecast Trend', fontsize=16, pad=20)
+-    plt.xlabel('Date', fontsize=12)
+-    plt.ylabel('Temperature (°C)', fontsize=12)
+-    plt.grid(True, linestyle='--', alpha=0.7)
+-    plt.legend()
+-    
+-    # Annotate values
+-    for i, txt in enumerate(df['Max Temp']):
+-        plt.annotate(f"{txt}°C", (df['Date'][i], df['Max Temp'][i]), textcoords="offset points", xytext=(0,10), ha='center')
+-    for i, txt in enumerate(df['Min Temp']):
+-        plt.annotate(f"{txt}°C", (df['Date'][i], df['Min Temp'][i]), textcoords="offset points", xytext=(0,-15), ha='center')
+-
+-    plt.tight_layout()
+-    plt.savefig(filename)
+-    plt.close() # Close to free memory and avoid overlap in Flask
+-    print(f"Plot saved as {filename}")
+-
+-if __name__ == "__main__":
+-    # Default behavior if run directly
+-    df = fetch_weather_data(25.033, 121.5654, "Taipei", 5)
+-    if df is not None:
+-        save_to_csv(df, "Taipei")
+-        plot_temperature_trend(df, "Taipei")
++    df.to_csv(filename, index=False, encoding="utf-8-sig")
++    return filename
++
++
++# --------------------------------------------------------------------------- #
++# 繪圖
++# --------------------------------------------------------------------------- #
++def _floats(column: pd.Series) -> list[float]:
++    return [float("nan") if pd.isna(value) else float(value) for value in column]
++
++
++def _style_for(key: str) -> tuple[str, str]:
++    return CITY_STYLES.get(key, FALLBACK_STYLE)
++
++
++def _day_labels(df: pd.DataFrame) -> list[str]:
++    return [format_day(value) for value in df["Date"]]
++
++
++def build_title(series: Sequence[CitySeries], days: int) -> str:
++    if len(series) > 1:
++        return f"{' vs '.join(item.name_tw for item in series)} {days} {TITLE_SUFFIX_MULTI}"
++    return f"{series[0].name_tw} {days} {TITLE_SUFFIX_SINGLE}"
++
++
++def plot_temperature_trend(
++    series: Sequence[CitySeries],
++    filename: str,
++    *,
++    variant: str = "desktop",
++    mode: str = "both",
++    title: str | None = None,
++) -> str:
++    """依 variant（desktop/mobile）與 mode（max/both）繪製折線圖並存成 PNG。
++
++    - 單一縣市：沿用原版的紅／藍雙線與逐日標註，行為與 v1.2 一致。
++    - 多縣市：固定城市配色，≥2 市時只標各市極值，避免 7 天 × 3 市 × 2 線的標籤爆炸。
++    """
++    usable = [item for item in series if item.df is not None and len(item.df) > 0]
++    if not usable:
++        raise ValueError("沒有可繪製的資料")
++
++    style = VARIANT_STYLES.get(variant, VARIANT_STYLES["desktop"])
++    multi = len(usable) > 1
++    # 最擁擠的情境（手機 + 3 市 + 雙線）只標高溫極值，低溫靠虛線與圖例辨識
++    dense = variant == "mobile" and len(usable) > 2
++    days = max(len(item.df) for item in usable)
++
++    fig, ax = plt.subplots(figsize=style["figsize"], dpi=style["dpi"])
++    try:
++        labels = _day_labels(usable[0].df)
++        positions = list(range(len(labels)))
++
++        for city_index, item in enumerate(usable):
++            df = item.df
++            x_values = list(range(len(df)))
++            highs = _floats(df["Max Temp"])
++            lows = _floats(df["Min Temp"])
++            color, marker = _style_for(item.key)
++
++            if not multi:
++                ax.plot(
++                    x_values,
++                    highs,
++                    marker="o",
++                    color=SINGLE_MAX_COLOR,
++                    linewidth=style["line_width"],
++                    markersize=style["marker_size"],
++                    label=LABEL_MAX,
++                )
++                ax.plot(
++                    x_values,
++                    lows,
++                    marker="s",
++                    color=SINGLE_MIN_COLOR,
++                    linewidth=style["line_width"],
++                    markersize=style["marker_size"],
++                    label=LABEL_MIN,
++                )
++                _annotate_all(ax, x_values, highs, style["annot_size"], offset=10)
++                _annotate_all(ax, x_values, lows, style["annot_size"], offset=-15)
++                continue
++
++            # 各市極值標註用遞增位移錯開，避免多市同一天數值接近時疊字
++            stagger = city_index * (6 if dense else (11 if variant == "mobile" else 9))
++            ax.plot(
++                x_values,
++                highs,
++                marker=marker,
++                color=color,
++                linewidth=style["line_width"],
++                markersize=style["marker_size"],
++                label=item.name_tw if mode == "max" else f"{item.name_tw} {LABEL_MAX}",
++            )
++            if mode == "both":
++                ax.plot(
++                    x_values,
++                    lows,
++                    marker=marker,
++                    color=color,
++                    linewidth=style["line_width"] * 0.7,
++                    linestyle="--",
++                    alpha=0.65,
++                    markersize=style["marker_size"] - 1,
++                    label=f"{item.name_tw} {LABEL_MIN}",
++                )
++                _annotate_extreme(
++                    ax,
++                    x_values,
++                    lows,
++                    color,
++                    style["annot_size"],
++                    highest=False,
++                    offset=-15 - stagger,
++                    skip=dense,
++                )
++            _annotate_extreme(
++                ax, x_values, highs, color, style["annot_size"], highest=True, offset=11 + stagger
++            )
++
++        ax.set_xticks(positions)
++        ax.set_xticklabels(labels, fontsize=style["tick_size"])
++        ax.set_xlabel(LABEL_X, fontsize=style["axis_size"])
++        ax.set_ylabel(LABEL_Y, fontsize=style["axis_size"])
++        ax.set_title(title or build_title(usable, days), fontsize=style["title_size"], pad=14)
++        ax.grid(True, linestyle="--", alpha=0.5)
++        ax.set_axisbelow(True)
++        ax.margins(x=0.06, y=0.20 if dense else 0.28)
++
++        if multi and dense:
++            # 最擁擠情境（手機 + 3 市 + 雙線）把圖例移到整張圖下方，
++            # 用手動邊界而非 tight_layout，避免圖例壓到刻度與軸標題
++            handles, legend_labels = ax.get_legend_handles_labels()
++            fig.subplots_adjust(left=0.14, right=0.98, top=0.84, bottom=0.32)
++            fig.legend(
++                handles,
++                legend_labels,
++                loc="lower center",
++                ncol=3,
++                fontsize=style["tick_size"] - 2,
++                frameon=False,
++                bbox_to_anchor=(0.5, 0.0),
++            )
++        elif multi:
++            ax.legend(
++                fontsize=style["tick_size"] - 1,
++                framealpha=1.0,
++                facecolor="white",
++                edgecolor="#dfe3e8",
++                ncol=2 if mode == "both" else len(usable),
++                loc="best",
++                borderaxespad=0.3,
++            )
++            fig.tight_layout()
++        else:
++            ax.legend(fontsize=style["tick_size"], framealpha=0.9, loc="best")
++            fig.tight_layout()
++        directory = os.path.dirname(filename)
++        if directory:
++            os.makedirs(directory, exist_ok=True)
++        fig.savefig(filename)
++    finally:
++        plt.close(fig)
++
++    return filename
++
++
++def _edge_alignment(index: int, total: int) -> tuple[str, int]:
++    """端點標註改為靠內對齊，避免文字超出繪圖區被裁切。"""
++    if index <= 0:
++        return "left", 8
++    if index >= total - 1:
++        return "right", -8
++    return "center", 0
++
++
++def _annotate_all(ax, x_values, values, size, *, offset: int) -> None:
++    for index, value in enumerate(values):
++        if pd.isna(value):
++            continue
++        align, shift = _edge_alignment(index, len(values))
++        ax.annotate(
++            f"{value:.1f}°C",
++            (x_values[index], value),
++            textcoords="offset points",
++            xytext=(shift, offset),
++            ha=align,
++            fontsize=size,
++        )
++
++
++def _annotate_extreme(
++    ax, x_values, values, color, size, *, highest: bool, offset: int, skip: bool = False
++) -> None:
++    if skip:
++        return
++    candidates = [(index, value) for index, value in enumerate(values) if not pd.isna(value)]
++    if not candidates:
++        return
++    index, value = (max if highest else min)(candidates, key=lambda pair: pair[1])
++    align, shift = _edge_alignment(index, len(values))
++    ax.annotate(
++        f"{value:.1f}°C",
++        (x_values[index], value),
++        textcoords="offset points",
++        xytext=(shift, offset),
++        ha=align,
++        fontsize=size,
++        color=color,
++        fontweight="bold" if highest else "normal",
++    )
++
++
++if __name__ == "__main__":  # 直接執行時的範例（維持可跑）
++    try:
++        frame = fetch_weather_data(25.033, 121.5654, "台北市", 5)
++    except WeatherFetchError as error:
++        print(f"取得資料失敗：{error.user_message}")
++    else:
++        save_to_csv(frame, "Taipei")
++        plot_temperature_trend(
++            [CitySeries(key="Taipei", name_tw="台北市", df=frame)], "temperature_trend.png"
++        )

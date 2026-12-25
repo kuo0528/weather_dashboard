@@ -1,0 +1,129 @@
+[
+  {
+    "item": "V1 375×667 無水平滾動",
+    "expectation": "scrollWidth ≤ clientWidth",
+    "observed": {
+      "scrollWidth": 375,
+      "clientWidth": 375,
+      "overflow": []
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "V2 375 寬取用 mobile variant",
+    "expectation": "currentSrc 為 mobile PNG、naturalWidth≈741",
+    "observed": {
+      "currentSrc": "http://127.0.0.1:5000/static/forecast_Taipei_5d_both_mobile.png?v=1798208808662",
+      "naturalWidth": 741,
+      "renderedWidth": 331,
+      "alt": "台北市 5 日氣溫預報圖，資料時間 2026-12-25 22:17（Asia/Taipei）"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "V3 觸控目標 ≥ 44px（按鈕/選單/數字框/縣市選項）",
+    "expectation": "沒有高度 < 44 的互動元素",
+    "observed": {
+      "count": 17,
+      "min_h": 44,
+      "too_small": []
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "V4 頁面字型鏈含 CJK 字型",
+    "expectation": "body font-family 含 Noto/微軟正黑",
+    "observed": "\"Noto Sans CJK TC\", \"Microsoft JhengHei\", \"PingFang TC\", \"Segoe UI\", Tahoma, sans-serif",
+    "verdict": "PASS"
+  },
+  {
+    "item": "V5 375 寬控制列 sticky 置頂",
+    "expectation": "捲動 600px 後 controls.top ≈ 0",
+    "observed": {
+      "top": 0
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "V6 表單送出後是否保留捲動位置",
+    "expectation": "規格要求『送出後不跳回頁首』，觀察實際 scrollY",
+    "observed": {
+      "scrollY_before": 709,
+      "scrollY_after": 0
+    },
+    "verdict": "FAIL"
+  },
+  {
+    "item": "V7 390×844 三市雙線無水平滾動",
+    "expectation": "scrollWidth ≤ clientWidth 且無溢出元素",
+    "observed": {
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "overflow": []
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "V8 390 寬三市圖仍取 mobile variant",
+    "expectation": "currentSrc 為 mobile PNG",
+    "observed": "http://127.0.0.1:5000/static/forecast_Taipei-Taichung-Kaohsiung_7d_both_mobile.png?v=1798208810448",
+    "verdict": "PASS"
+  },
+  {
+    "item": "V9 桌機取用 desktop variant",
+    "expectation": "currentSrc 為 desktop PNG、naturalWidth=1000",
+    "observed": {
+      "currentSrc": "http://127.0.0.1:5000/static/forecast_Taipei_5d_both_desktop.png?v=1798208808563",
+      "naturalWidth": 1000,
+      "renderedWidth": 1000,
+      "alt": "台北市 5 日氣溫預報圖，資料時間 2026-12-25 22:17（Asia/Taipei）"
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "V10 variant=desktop 在 375 寬仍給 desktop 圖（URL 可重現）",
+    "expectation": "currentSrc 為 desktop PNG",
+    "observed": {
+      "img": {
+        "currentSrc": "http://127.0.0.1:5000/static/forecast_Taipei_5d_both_desktop.png?v=1798208808563",
+        "naturalWidth": 1000,
+        "renderedWidth": 331,
+        "alt": "台北市 5 日氣溫預報圖，資料時間 2026-12-25 22:17（Asia/Taipei）"
+      },
+      "scrollWidth": 375
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "V11 關閉 JS 仍可操作與出圖",
+    "expectation": "表單、圖片、alt 皆存在",
+    "observed": {
+      "form": true,
+      "img": true,
+      "alt": true,
+      "checkbox": true
+    },
+    "verdict": "PASS"
+  },
+  {
+    "item": "V12 超長非法 city 不得造成水平滾動",
+    "expectation": "scrollWidth ≤ clientWidth",
+    "observed": {
+      "scrollWidth": 1791,
+      "clientWidth": 375,
+      "overflow": []
+    },
+    "verdict": "FAIL"
+  },
+  {
+    "item": "V13 375 寬錯誤頁無水平滾動且有重試入口",
+    "expectation": "狀態=error、scrollWidth 正常",
+    "observed": {
+      "status": "資料取得失敗",
+      "scrollWidth": 375,
+      "clientWidth": 375,
+      "overflow": []
+    },
+    "verdict": "PASS"
+  }
+]
